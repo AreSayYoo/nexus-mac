@@ -98,6 +98,34 @@ If the settings file is corrupt, NEXUS stops at startup with an explanation. Wit
 
 If macOS cannot find an app, check its name in Applications and move it there from its installer disk image. The browser is [Dia by The Browser Company](https://www.diabrowser.com/).
 
+## Website shortcuts in Dia
+
+Website buttons are modular. NEXUS starts with **Slack, Confluence, Gmail, Jira, Zoho Desk, GoTo, and Calendar**; you can add, rename, edit, and remove shortcuts in the interface without changing code. The starting entries need your real URLs or selected pins before they can launch. NEXUS does not guess your company's Jira/Confluence/Zoho addresses, Google account, or which GoTo/Calendar product you use.
+
+### Set up one of your pins
+
+1. Open Dia on your Mac, with the relevant profile available.
+2. In NEXUS, tap a website marked **Set up**, or select **Edit websites**.
+3. Select **Choose from Dia pins**. If macOS asks, allow the Terminal/Node process running NEXUS to control Dia.
+4. Choose the correct pinned tab. NEXUS fills its URL, Dia profile, and tab reference.
+5. Select **Save website**, then tap the website button.
+
+The pin picker reads pinned-tab titles, URLs, and profile names across Dia's available profiles; it does not read page contents. It runs only when you ask to load pins. A paired iPad can use the same picker.
+
+When you tap a configured shortcut, NEXUS first looks for the selected pin in the saved profile. Its tab reference lets NEXUS focus the same pin even if you have navigated away from its original URL. If that pin is unavailable, NEXUS looks for an exact matching URL in that profile, preferring a pin over an ordinary tab. It does not reload, close, repin, or overwrite an existing tab. If nothing matches, it opens a new ordinary tab at the saved URL.
+
+A missing explicitly named profile produces an explanation rather than opening in another account. With no profile specified, NEXUS uses the active Dia profile when available. If Dia is closed and no profile was specified, the URL is opened in Dia using its normal external-link behavior. If you saved an explicit profile, open Dia first so NEXUS can find it. Private/incognito windows are not an intended target.
+
+### Add more sites
+
+Select **+ Add website**, give the button a unique name, then choose a Dia pin or enter an `https://` or `http://` URL. The optional profile field accepts an exact Dia profile name. Save, and the new button appears immediately. You can keep up to 50 shortcuts. Changing a URL or profile clears the old pin reference so the button cannot accidentally jump to the previous pin.
+
+**Remove website** removes only the NEXUS shortcut; it leaves the Dia pin/tab unchanged. You can remove the starter entries too. Clearing a URL keeps the button as an unconfigured entry.
+
+All shortcut settings are stored on your Mac in `.nexus/sites.json`, survive a restart, and are available to paired devices. This file is ignored by Git, so private work URLs, profile names, and pin identities stay out of the public repository. To back up your personal shortcuts, copy this file privately. GitHub stores the feature's source code, not your configured links. A settings conflict asks you to reload saved links before saving. If this settings file becomes corrupt, restore a valid copy or move it aside with NEXUS stopped; this resets website shortcuts to the initial entries without changing workspace settings or pairing keys.
+
+The native integration uses Dia's installed scripting dictionary via macOS JavaScript for Automation. If it cannot control Dia, check **System Settings → Privacy & Security → Automation** for the process running NEXUS. New tabs, existing-tab focus, and pin discovery depend on that permission. [Dia's AppleScript support](https://www.diabrowser.com/changelog/mac/1-7-0).
+
 ## Install GitKraken Desktop
 
 If Homebrew is installed:
@@ -125,4 +153,4 @@ After editing your local copy, review and commit changes with GitKraken, then pu
 npm test
 ```
 
-Tests exercise anonymous access restrictions, pairing and key reset, key persistence, host/origin validation, request limits, throttling, both modes, predefined launcher/workspace/media commands, workspace validation, saving and launch order, persistence across restart, conflicting edits, and failed writes. Test commands simulate macOS actions so no apps open during the suite. An actual iPad-to-Mac connection and macOS Automation prompts require checking on your devices.
+Tests exercise anonymous access restrictions, pairing and key reset, key persistence, host/origin validation, request limits, throttling, both modes, predefined launcher/workspace/media commands, workspace validation, saving and launch order, persistence across restart, conflicting edits, failed writes, modular website CRUD, URL validation, pin selection, and simulated Dia tab/profile routing. Test commands simulate macOS actions so no apps open during the suite. An actual iPad-to-Mac connection and macOS Automation prompts require checking on your devices.

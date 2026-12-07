@@ -11,6 +11,8 @@ let pairingKey = '';
 let requestNumber = 0;
 let workspaceSettings = null, availableApps = [], draftApps = [];
 let activeWorkspace = '', workspaceDirty = false, editorBusy = false;
+let siteSettings = null, activeSite = '', siteTabId = '', siteDirty = false, siteLoading = false;
+let diaPins = [];
 function connection(text, online = false) {
   $('connection').textContent = text;
   $('connection').classList.toggle('online', online);
@@ -18,6 +20,7 @@ function connection(text, online = false) {
 function setControls() {
   for (const button of document.querySelectorAll('[data-action]')) button.disabled = !authenticated || busy;
   setEditorControls();
+  setSiteControls();
 }
 function needPairing() {
   authenticated = false;
@@ -28,6 +31,10 @@ function needPairing() {
   $('workspace-editor').hidden = true;
   workspaceSettings = null;
   workspaceDirty = false;
+  siteSettings = null; siteDirty = false; diaPins = [];
+  $('site-editor').hidden = true;
+  $('edit-sites').hidden = true; $('add-site').hidden = true;
+  $('sites').replaceChildren();
   for (const id of ['cpu', 'ram', 'disk']) $(id).textContent = '--';
   connection('Pair this device to connect');
   setControls();
@@ -128,6 +135,8 @@ async function connect() {
       $(id).append(button);
     }
   }
+  await refreshSites();
+  $('edit-sites').hidden = false; $('add-site').hidden = false;
   setControls();
   connection(local ? (session.lan ? 'Home Wi-Fi mode · Mac connected' : 'This Mac only · connected') : 'Connected to your Mac', true);
   $('status').textContent = 'Ready';
@@ -262,8 +271,169 @@ $('workspace-form').onsubmit = async event => {
   } finally { editorBusy = false; setEditorControls(); }
 };
 window.addEventListener('beforeunload', event => {
-  if (workspaceDirty) { event.preventDefault(); event.returnValue = ''; }
+  if (workspaceDirty || siteDirty) { event.preventDefault(); event.returnValue = ''; }
 });
+
+function setSiteControls() {
+  const disabled = !authenticated || busy || siteLoading;
+  for (const button of document.querySelectorAll('[data-site-id]')) button.disabled = disabled;
+  $('edit-sites').disabled = disabled;
+  $('add-site').disabled = disabled;
+  for (const control of $('site-form').querySelectorAll('input, select, button')) control.disabled = disabled;
+  $('save-site').disabled = disabled || !siteSettings || !siteDirty || !$('site-name').value.trim();
+  $('site-choice').disabled = disabled || !siteSettings;
+  $('dia-pin').disabled = disabled || diaPins.length === 0;
+}
+function renderSiteButtons() {
+  $('sites').replaceChildren();
+  for (const site of siteSettings.sites) {
+    const button = document.createElement('button');
+    button.type = 'button';
+    button.dataset.siteId = site.id;
+    const name = document.createElement('span');
+    name.textContent = site.name;
+    const subtitle = document.createElement('small');
+    subtitle.textContent = site.url ? (site.profile || 'Dia') : 'Set up';
+    button.append(name, subtitle);
+    button.onclick = () => site.url ? openSite(site.id) : showSiteEditor(site.id);
+    $('sites').append(button);
+  }
+  if (!siteSettings.sites.length) $('sites').textContent = 'Add your first website to get started.';
+  setSiteControls();
+}
+async function refreshSites() {
+  const settings = await api('/api/sites');
+  if (!authenticated) return;
+  siteSettings = settings;
+  renderSiteButtons();
+}
+function siteFields() {
+  return { name: $('site-name').value.trim(), url: $('site-url').value.trim(), profile: $('site-profile').value.trim(), tabId: siteTabId };
+}
+function updateSiteDirty() {
+  const saved = siteSettings?.sites.find(site => site.id === activeSite);
+  const baseline = saved ? { name: saved.name, url: saved.url, profile: saved.profile, tabId: saved.tabId } : { name: '', url: '', profile: '', tabId: '' };
+  siteDirty = JSON.stringify(siteFields()) !== JSON.stringify(baseline);
+  $('site-message').textContent = siteDirty ? 'Unsaved changes' : saved?.url ? 'This shortcut is saved on your Mac.' : 'Name your website and choose a pin or enter its URL.';
+  setSiteControls();
+}
+function selectSite(id) {
+  activeSite = id;
+  const site = siteSettings.sites.find(site => site.id === id);
+  $('site-choice').value = id;
+  $('site-name').value = site?.name || '';
+  $('site-url').value = site?.url || '';
+  $('site-profile').value = site?.profile || '';
+  siteTabId = site?.tabId || '';
+  $('dia-pin').value = '';
+  $('delete-site').hidden = !site;
+  updateSiteDirty();
+}
+function populateSiteChoices(preferred) {
+  $('site-choice').replaceChildren();
+  for (const site of siteSettings.sites) {
+    const option = document.createElement('option');
+    option.value = site.id; option.textContent = site.name;
+    $('site-choice').append(option);
+  }
+  const add = document.createElement('option'); add.value = ''; add.textContent = '+ Add a website'; $('site-choice').append(add);
+  selectSite(preferred && siteSettings.sites.some(site => site.id === preferred) ? preferred : '');
+}
+async function showSiteEditor(preferred) {
+  if (!authenticated || siteLoading) return;
+  if (siteDirty && !confirm('Discard your unsaved website changes?')) return;
+  siteLoading = true;
+  $('site-editor').hidden = false;
+  $('site-message').textContent = 'Loading saved websites…';
+  setSiteControls();
+  try {
+    await refreshSites();
+    if (!authenticated) return;
+    populateSiteChoices(preferred);
+  } catch (error) { $('site-message').textContent = error.message; }
+  finally { siteLoading = false; setSiteControls(); }
+}
+async function openSite(id) {
+  if (!authenticated || busy || siteLoading) return;
+  const site = siteSettings.sites.find(site => site.id === id);
+  busy = true; setControls();
+  $('status').textContent = `Opening ${site.name} in Dia…`;
+  try {
+    const result = await api('/api/sites/open', { id });
+    $('status').textContent = `${result.behavior === 'focused' ? 'Switched to' : 'Opened'} ${result.name} in Dia on your Mac`;
+  } catch (error) { $('status').textContent = error.message; }
+  finally { busy = false; setControls(); }
+}
+$('edit-sites').onclick = () => {
+  if (!$('site-editor').hidden) { $('site-choice').focus(); return; }
+  showSiteEditor(activeSite || siteSettings?.sites[0]?.id || '');
+};
+$('add-site').onclick = () => showSiteEditor('');
+$('site-choice').onchange = () => {
+  if (siteDirty && !confirm('Discard your unsaved website changes?')) { $('site-choice').value = activeSite; return; }
+  selectSite($('site-choice').value);
+};
+$('site-name').oninput = updateSiteDirty;
+for (const id of ['site-url', 'site-profile']) $(id).oninput = () => { siteTabId = ''; $('dia-pin').value = ''; updateSiteDirty(); };
+$('reload-sites').onclick = () => showSiteEditor(activeSite);
+$('close-site-editor').onclick = () => {
+  if (siteDirty && !confirm('Discard your unsaved website changes?')) return;
+  siteDirty = false; $('site-editor').hidden = true; $('edit-sites').focus();
+};
+$('load-dia-pins').onclick = async () => {
+  if (!authenticated || busy || siteLoading) return;
+  siteLoading = true; setSiteControls();
+  $('pin-help').textContent = 'Reading pinned tabs from Dia…';
+  try {
+    const result = await api('/api/dia/pins');
+    if (!authenticated) return;
+    diaPins = result.pins;
+    $('dia-pin').replaceChildren();
+    const empty = document.createElement('option'); empty.value = ''; empty.textContent = 'Choose a pinned tab'; $('dia-pin').append(empty);
+    diaPins.forEach((pin, index) => {
+      const option = document.createElement('option'); option.value = String(index);
+      option.textContent = `${pin.title || new URL(pin.url).hostname} — ${pin.profile}`;
+      $('dia-pin').append(option);
+    });
+    $('dia-profiles').replaceChildren();
+    for (const name of result.profiles) { const option = document.createElement('option'); option.value = name; $('dia-profiles').append(option); }
+    $('pin-help').textContent = !result.running ? 'Dia is not running. Open it on your Mac, then load pins again.' : !diaPins.length ? 'No supported website pins found. Pin a website in Dia or enter its URL above.' : `${diaPins.length} pinned tabs found. Choose one, then save this shortcut.`;
+  } catch (error) { $('pin-help').textContent = error.message; }
+  finally { siteLoading = false; setSiteControls(); }
+};
+$('dia-pin').onchange = () => {
+  if ($('dia-pin').value === '') return;
+  const pin = diaPins[Number($('dia-pin').value)];
+  $('site-url').value = pin.url; $('site-profile').value = pin.profile; siteTabId = pin.tabId;
+  if (!$('site-name').value.trim()) $('site-name').value = pin.title.slice(0, 40) || new URL(pin.url).hostname;
+  updateSiteDirty();
+};
+$('site-form').onsubmit = async event => {
+  event.preventDefault();
+  if (!authenticated || busy || siteLoading || !siteSettings || !siteDirty) return;
+  siteLoading = true; setSiteControls();
+  $('site-message').textContent = 'Saving to your Mac…';
+  try {
+    const saved = await api('/api/sites', { id: activeSite, ...siteFields(), revision: siteSettings.revision });
+    if (!authenticated) return;
+    siteSettings = saved; renderSiteButtons(); populateSiteChoices(saved.savedId);
+    $('site-message').textContent = 'Saved. Tap the website button to open it in Dia on your Mac.';
+    $('status').textContent = `Saved ${$('site-name').value}`;
+  } catch (error) { $('site-message').textContent = error.message; }
+  finally { siteLoading = false; setSiteControls(); }
+};
+$('delete-site').onclick = async () => {
+  const site = siteSettings?.sites.find(site => site.id === activeSite);
+  if (!site || !confirm(`Remove the ${site.name} shortcut from NEXUS? This does not remove its pin from Dia.`)) return;
+  siteLoading = true; setSiteControls();
+  try {
+    const saved = await api('/api/sites/delete', { id: activeSite, revision: siteSettings.revision });
+    if (!authenticated) return;
+    siteSettings = saved; renderSiteButtons(); populateSiteChoices(saved.sites[0]?.id || '');
+    $('site-message').textContent = 'Shortcut removed from NEXUS. Its Dia tab is unchanged.';
+  } catch (error) { $('site-message').textContent = error.message; }
+  finally { siteLoading = false; setSiteControls(); }
+};
 
 async function pair(key) {
   await api('/api/pair', { key });

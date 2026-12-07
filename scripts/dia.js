@@ -1,0 +1,85 @@
+// Runs under macOS JavaScript for Automation, not Node. All caller data arrives as arguments.
+function run(argv) {
+  const dia = Application('/Applications/Dia.app');
+  const operation = argv[0];
+  const requested = JSON.parse(argv[1] || '{}');
+  if (operation !== 'pins' && operation !== 'open') throw Error('Unknown Dia operation');
+  if (!dia.running()) {
+    if (operation === 'pins') return JSON.stringify({ running: false, pins: [], profiles: [] });
+    if (requested.profile) return JSON.stringify({ error: 'Open Dia and your saved profile on the Mac first, then try again.' });
+    return JSON.stringify({ action: 'open-url' });
+  }
+  const windows = dia.windows();
+  const sources = [];
+  const profileNames = [];
+  let activeName = '';
+  if (windows.length) {
+    try { activeName = windows[0].activeProfile.name(); } catch (_) {}
+  }
+  for (let wi = 0; wi < windows.length; wi++) {
+    const profiles = windows[wi].profiles();
+    for (let pi = 0; pi < profiles.length; pi++) {
+      const profile = profiles[pi];
+      const name = String(profile.name());
+      if (profileNames.indexOf(name) < 0) profileNames.push(name);
+      const tabs = profile.tabs();
+      for (let ti = 0; ti < tabs.length; ti++) {
+        // Dia exposes mixed-case properties through lower-case keys in properties().
+        const properties = tabs[ti].properties();
+        sources.push({ window: windows[wi], profile: profile, profileName: name, tab: tabs[ti],
+          id: String(properties.id), url: String(properties.url || ''), title: String(properties.title || ''), pinned: !!properties.ispinned });
+      }
+      // Keep the profile even when it has no tabs, so we can create a tab there.
+      sources.push({ window: windows[wi], profile: profile, profileName: name, tab: null });
+    }
+  }
+  if (operation === 'pins') {
+    const pins = [], seen = {};
+    for (let i = 0; i < sources.length && pins.length < 200; i++) {
+      const item = sources[i];
+      if (!item.tab || !item.pinned || seen[item.id]) continue;
+      seen[item.id] = true;
+      pins.push({ title: item.title, url: item.url, profile: item.profileName, tabId: item.id });
+    }
+    return JSON.stringify({ running: true, pins: pins, profiles: profileNames });
+  }
+  if (operation !== 'open') throw Error('Unknown Dia operation');
+  if (!requested.profile && windows.length && !activeName) return JSON.stringify({ error: 'Choose a Dia profile for this shortcut, then try again.' });
+  const targetName = requested.profile || activeName;
+  const candidates = sources.filter(function(item) { return !targetName || item.profileName === targetName; });
+  const comparableURL = function(value) {
+    // Ignore a trailing slash only on a bare origin; preserve paths, account selectors, and fragments.
+    return String(value).replace(/^(https?:\/\/[^/?#]+)\/$/, '$1');
+  };
+  let selected = null;
+  if (requested.tabId) selected = candidates.find(function(item) { return item.tab && item.pinned && item.id === requested.tabId; });
+  if (!selected) {
+    const matches = candidates.filter(function(item) { return item.tab && comparableURL(item.url) === comparableURL(requested.url); });
+    selected = matches.find(function(item) { return item.pinned; }) || matches[0];
+  }
+  if (selected) {
+    dia.activate();
+    selected.profile.focus();
+    // Resolve again after switching profiles; Dia can invalidate references from inactive profiles.
+    const visible = selected.window.tabs();
+    for (let i = 0; i < visible.length; i++) {
+      if (String(visible[i].properties().id) === selected.id) {
+        visible[i].focus();
+        return JSON.stringify({ action: 'focused' });
+      }
+    }
+    selected.tab.focus();
+    return JSON.stringify({ action: 'focused' });
+  }
+  const destination = candidates.find(function(item) { return item.profileName === targetName; });
+  if (requested.profile && !destination) return JSON.stringify({ error: 'The saved Dia profile is not available. Open it on your Mac or update this shortcut.' });
+  if (destination) {
+    dia.activate();
+    destination.profile.focus();
+    destination.profile.tabs.push(dia.Tab({ url: requested.url }));
+    const tabs = destination.profile.tabs();
+    tabs[tabs.length - 1].focus();
+    return JSON.stringify({ action: 'opened' });
+  }
+  return JSON.stringify({ action: 'open-url' });
+}

@@ -4,6 +4,7 @@ const fs = require('node:fs');
 const path = require('node:path');
 const crypto = require('node:crypto');
 const { execFile } = require('node:child_process');
+const { createSiteStore, createDiaController } = require('./sites');
 
 const apps = {
   'Jump Desktop': 'Jump Desktop', Dia: 'Dia', Terminal: 'Terminal', Finder: 'Finder',
@@ -147,6 +148,8 @@ function createNexus(options = {}) {
   const urls = lan ? [...addresses, ...(localName ? [localName] : [])].map(host => `http://${host}:${port}`) : [];
   const dataDirectory = options.dataDirectory || path.join(__dirname, '.nexus');
   const workspaceSettings = workspaceStore(dataDirectory);
+  const siteSettings = createSiteStore(dataDirectory);
+  const dia = options.dia || createDiaController(run);
   const store = lan ? pairingStore(dataDirectory) : null;
   const hash = value => crypto.createHash('sha256').update(value).digest();
   const matchesKey = value => typeof value === 'string' && value.length <= 128 &&
@@ -169,8 +172,6 @@ function createNexus(options = {}) {
   }, 1000);
   timer.unref();
 
-
-
   const staticFiles = {
     '/': ['index.html', 'text/html; charset=utf-8'],
     '/app.js': ['app.js', 'text/javascript; charset=utf-8'],
@@ -179,13 +180,13 @@ function createNexus(options = {}) {
     '/icon.svg': ['icon.svg', 'image/svg+xml'],
   };
 
-  async function readBody(req) {
+  async function readBody(req, limit = 2048) {
     let size = 0;
     const chunks = [];
     for await (const chunk of req) {
       const buffer = Buffer.isBuffer(chunk) ? chunk : Buffer.from(chunk);
       size += buffer.length;
-      if (size > 2048) throw Object.assign(Error('Request is too large'), { status: 413 });
+      if (size > limit) throw Object.assign(Error('Request is too large'), { status: 413 });
       chunks.push(buffer);
     }
     try {
@@ -263,6 +264,20 @@ function createNexus(options = {}) {
       }
       if (req.method === 'GET' && req.url === '/api/catalog') {
         return send(200, { apps: Object.keys(apps), profiles: Object.keys(defaultWorkspaces), media });
+      }
+      if (req.method === 'GET' && req.url === '/api/sites') return send(200, siteSettings.snapshot());
+      if (req.method === 'POST' && req.url === '/api/sites') {
+        const { id, name, url, profile, tabId, revision } = await readBody(req, 4096);
+        return send(200, siteSettings.save(id, { name, url, profile, tabId }, revision));
+      }
+      if (req.method === 'POST' && req.url === '/api/sites/delete') {
+        const { id, revision } = await readBody(req);
+        return send(200, siteSettings.remove(id, revision));
+      }
+      if (req.method === 'GET' && req.url === '/api/dia/pins') return send(200, await dia.pins());
+      if (req.method === 'POST' && req.url === '/api/sites/open') {
+        const { id } = await readBody(req);
+        return send(200, await dia.open(siteSettings.get(id)));
       }
       if (req.method === 'GET' && req.url === '/api/workspaces') {
         return send(200, workspaceSettings.snapshot());

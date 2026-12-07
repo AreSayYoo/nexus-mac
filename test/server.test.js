@@ -277,3 +277,64 @@ test('corrupt or unsafe saved configuration fails clearly instead of launching u
     assert.throws(() => createNexus({ dataDirectory: app.directory, system }), /Cannot load .nexus\/workspaces.json/);
   }
 });
+
+
+test('website settings, Dia pins, and site launches require pairing', async t => {
+  let calls = 0;
+  const app = fixture(t, true, { dia: { pins: async () => { calls++; return { running: true, pins: [], profiles: [] }; }, open: async () => { calls++; } } });
+  for (const url of ['/api/sites', '/api/dia/pins']) assert.equal((await app.request(url)).status, 401);
+  for (const url of ['/api/sites', '/api/sites/open', '/api/sites/delete']) assert.equal((await app.request(url, { body: { id: 'slack' } })).status, 401);
+  assert.equal(calls, 0);
+});
+
+test('site shortcuts start with the seven requested labels and accept custom sites', async t => {
+  const app = fixture(t);
+  const initial = (await app.request('/api/sites', local)).json();
+  assert.deepEqual(initial.sites.map(site => site.name), ['Slack', 'Confluence', 'Gmail', 'Jira', 'Zoho Desk', 'GoTo', 'Calendar']);
+  const added = await app.request('/api/sites', { ...local, body: { id: '', name: 'My portal', url: 'https://example.com/portal', profile: 'Work', tabId: '', revision: 0 } });
+  assert.equal(added.status, 200);
+  const saved = added.json();
+  assert.equal(saved.sites.length, 8);
+  assert.equal(saved.sites.find(site => site.id === saved.savedId).name, 'My portal');
+  assert.equal(fs.statSync(path.join(app.directory, 'sites.json')).mode & 0o777, 0o600);
+  const edited = await app.request('/api/sites', { ...local, body: { id: saved.savedId, name: 'Support portal', url: 'https://example.com/support', profile: '', tabId: '', revision: 1 } });
+  assert.equal(edited.status, 200);
+  assert.equal(edited.json().sites.at(-1).name, 'Support portal');
+  const removed = await app.request('/api/sites/delete', { ...local, body: { id: saved.savedId, revision: 2 } });
+  assert.equal(removed.status, 200);
+  assert.equal(removed.json().sites.length, 7);
+});
+
+test('site opening uses only saved settings and reports when setup is missing', async t => {
+  const opened = [];
+  const app = fixture(t, true, { dia: { open: async site => { opened.push(site); return { ok: true, behavior: 'focused', name: site.name }; }, pins: async () => ({ running: true, profiles: ['Work'], pins: [] }) } });
+  assert.equal((await app.request('/api/sites/open', { ...local, body: { id: 'slack' } })).status, 409);
+  const save = await app.request('/api/sites', { ...local, body: { id: 'slack', name: 'Slack', url: 'https://example.com/slack', profile: 'Work', tabId: 'pin-123', revision: 0 } });
+  assert.equal(save.status, 200);
+  const result = await app.request('/api/sites/open', { token: app.key(), body: { id: 'slack', url: 'https://other.example/' } });
+  assert.equal(result.status, 200);
+  assert.equal(result.json().behavior, 'focused');
+  assert.equal(opened[0].url, 'https://example.com/slack');
+  assert.equal(opened[0].tabId, 'pin-123');
+  assert.equal((await app.request('/api/dia/pins', { token: app.key() })).status, 200);
+});
+
+test('unsafe URLs, duplicate names, and unknown site IDs cannot be saved', async t => {
+  const app = fixture(t);
+  const valid = { id: 'slack', name: 'Slack', url: 'https://example.com/', profile: '', tabId: '', revision: 0 };
+  for (const patch of [
+    { url: 'javascript:alert(1)' }, { url: 'file:///etc/passwd' }, { url: 'data:text/html,hi' }, { url: 'https://user:password@example.com/' },
+    { url: 'not a URL' }, { name: '' }, { name: 'GMAIL' }, { name: 'x'.repeat(41) }, { profile: 'Work\nHidden' },
+    { id: '__proto__' }, { tabId: null }, { revision: -1 },
+  ]) assert.equal((await app.request('/api/sites', { ...local, body: { ...valid, ...patch } })).status, 400, JSON.stringify(patch));
+  assert.equal(fs.existsSync(path.join(app.directory, 'sites.json')), false);
+  assert.equal((await app.request('/api/sites/open', { ...local, body: { id: '__proto__' } })).status, 400);
+});
+
+test('stale site updates and deletes cannot overwrite another device changes', async t => {
+  const app = fixture(t);
+  const body = { id: 'slack', name: 'Slack', url: 'https://example.com/', profile: '', tabId: '', revision: 0 };
+  assert.equal((await app.request('/api/sites', { ...local, body })).status, 200);
+  assert.equal((await app.request('/api/sites', { ...local, body })).status, 409);
+  assert.equal((await app.request('/api/sites/delete', { ...local, body: { id: 'slack', revision: 0 } })).status, 409);
+});

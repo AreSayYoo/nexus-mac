@@ -32,3 +32,6 @@ fieldset{border:0;margin:0;padding:0}legend{color:#a9bfd7;margin-bottom:8px}.wor
 #workspace-order li::before{content:counter(launch-order);color:#91a4bc;min-width:20px}#workspace-order li span{flex:1}#workspace-order li button{padding:8px;min-width:44px;min-height:44px}
 #workspace-message{min-height:24px;color:#78d9ed}.editor-actions{display:flex;flex-wrap:wrap;gap:8px;margin-bottom:12px}
 select:focus-visible{outline:2px solid #78d9ed;outline-offset:3px}
+
+.site-intro{font-size:13px;margin-top:-4px}.site-toolbar{display:flex;gap:8px;flex-wrap:wrap;margin-top:12px}#sites button{text-align:left}#sites button span,#sites button small{display:block}#sites button small{font-size:11px;margin-top:3px;overflow-wrap:anywhere}
+#site-editor{border-top:1px solid #34465c;margin-top:16px;padding-top:20px}.pin-picker{margin:12px 0;border:1px solid #34465c;border-radius:10px;padding:12px}.pin-picker label{display:block;margin-top:12px}.pin-picker small{display:block}#site-message{min-height:24px;color:#78d9ed}#delete-site{color:#f2abab}

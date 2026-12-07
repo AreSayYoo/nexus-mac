@@ -61,6 +61,24 @@
           <small>Saved on your Mac. Available to your paired devices.</small>
         </div>
       </section>
+      <section>
+        <h2>Websites · Dia</h2>
+        <p class="muted site-intro">Open a saved site on your Mac, or return to its pinned tab.</p>
+        <div class="buttons" id="sites"></div>
+        <div class="site-toolbar"><button id="edit-sites" type="button" class="quiet" hidden>Edit websites</button><button id="add-site" type="button" class="quiet" hidden>+ Add website</button></div>
+        <div id="site-editor" hidden>
+          <form id="site-form">
+            <label for="site-choice">Shortcut to edit</label><select id="site-choice"></select>
+            <label for="site-name">Button name</label><input id="site-name" maxlength="40" required autocomplete="off" placeholder="e.g. Slack">
+            <label for="site-url">Website URL</label><input id="site-url" type="url" maxlength="2048" autocomplete="off" autocapitalize="none" spellcheck="false" placeholder="https://…">
+            <label for="site-profile">Dia profile (optional)</label><input id="site-profile" list="dia-profiles" maxlength="100" autocomplete="off" placeholder="Use the active profile"><datalist id="dia-profiles"></datalist>
+            <div class="pin-picker"><button id="load-dia-pins" type="button">Choose from Dia pins</button><label for="dia-pin">Pinned tab</label><select id="dia-pin"><option value="">Load pins to choose a tab</option></select><small id="pin-help">Open Dia on your Mac first. Loading pins may ask for macOS Automation permission.</small></div>
+            <p id="site-message" role="status" aria-live="polite"></p>
+            <div class="editor-actions"><button id="save-site" type="submit">Save website</button><button id="reload-sites" type="button" class="quiet">Reload saved links</button><button id="close-site-editor" type="button" class="quiet">Close</button><button id="delete-site" type="button" class="quiet" hidden>Remove website</button></div>
+          </form>
+          <small>Saved on your Mac and available to your paired devices.</small>
+        </div>
+      </section>
       <section><h2>Application launcher</h2><div class="buttons" id="apps"></div></section>
       <section><h2>Media controls · Apple Music</h2><div class="buttons" id="media"></div></section>
       <p id="status" role="status">Connecting…</p>
