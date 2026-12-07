@@ -46,7 +46,7 @@ test('automation errors do not expose URLs or silently open another profile', as
   await assert.rejects(missing.open({}), error => error.status===409);
 });
 
-function automationFixture({running=true, active='Personal', pinURL='https://example.com/current', confirmFocus=true}={}) {
+function automationFixture({running=true, active='Personal', pinURL='https://example.com/current', existingURL='https://example.com/existing', confirmFocus=true}={}) {
   const focused=[], created=[];
   let selectedId='personal', propertiesRead=0;
   const tab=(id,url,pinned) => ({_id:id,properties:()=>{propertiesRead++;return {id,url,title:id,ispinned:pinned};},focus:()=>{focused.push(id);if(confirmFocus)selectedId=id;}});
@@ -64,7 +64,7 @@ function automationFixture({running=true, active='Personal', pinURL='https://exa
     const p={name:()=>name,tabs:get,focus:()=>{active=name;}};profiles.push(p);return p;
   }
   profile('Personal',[tab('personal','https://example.com/',true)]);
-  profile('Work',[tab('work-pin',pinURL,true),tab('work-tab','https://example.com/existing',false)]);
+  profile('Work',[tab('work-pin',pinURL,true),tab('work-tab',existingURL,false)]);
   const window={profiles:()=>profiles,tabs:accessor(()=>profiles.find(p=>p.name()===active).tabs(),()=>{}),activeTab:{id:()=>selectedId}};
   Object.defineProperty(window,'activeProfile',{get:()=>profiles.find(p=>p.name()===active)});
   const dia={running:()=>running,windows:()=>[window],activate(){},Tab:props=>tab('new-tab',props.url,false)};
@@ -140,4 +140,22 @@ test('a missing pin falls back to URL lookup; unconfirmed focus does not claim s
   const unconfirmed=createDiaController(async()=>{count++;return 'not_confirmed';});
   await assert.rejects(unconfirmed.open(site),error=>error.status===409);
   assert.equal(count,1);
+});
+
+
+test('YouTube bare and www home URLs reuse the same existing ordinary tab on repeated presses', () => {
+  const app=automationFixture({existingURL:'https://www.youtube.com/'});
+  for(const url of ['https://youtube.com/','https://youtube.com/','http://youtube.com/','https://www.youtube.com/']) {
+    assert.equal(app.call('open',{profile:'Work',url,tabId:''}).action,'focused');
+  }
+  assert.deepEqual(app.focused,['work-tab','work-tab','work-tab','work-tab']);
+  assert.equal(app.created.length,0);
+});
+test('YouTube matching preserves video URLs and does not alias unrelated hosts', () => {
+  const app=automationFixture({existingURL:'https://www.youtube.com/watch?v=first'});
+  assert.equal(app.call('open',{profile:'Work',url:'https://youtube.com/watch?v=first',tabId:''}).action,'focused');
+  assert.equal(app.call('open',{profile:'Work',url:'https://youtube.com/watch?v=second',tabId:''}).action,'opened');
+  const other=automationFixture({existingURL:'https://www.youtube.com/'});
+  assert.equal(other.call('open',{profile:'Work',url:'https://youtube.com.example.org/',tabId:''}).action,'opened');
+  assert.equal(other.created[0].url,'https://youtube.com.example.org/');
 });

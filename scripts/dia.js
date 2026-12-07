@@ -72,8 +72,11 @@ function run(argv) {
   const targetName = requested.profile || activeName;
   const candidates = sources.filter(function(item) { return !targetName || item.profileName === targetName; });
   const comparableURL = function(value) {
-    // Ignore a trailing slash only on a bare origin; preserve paths, account selectors, and fragments.
-    return String(value).replace(/^(https?:\/\/[^/?#]+)\/$/, '$1');
+    // YouTube redirects its bare hostname to www. Keep paths, queries and
+    // fragments intact, and do not conflate www aliases for unrelated sites.
+    return String(value)
+      .replace(/^https?:\/\/(?:www\.)?youtube\.com(?=[/?#]|$)/i, 'https://www.youtube.com')
+      .replace(/^(https?:\/\/[^/?#]+)\/$/, '$1');
   };
   let selected = null;
   if (requested.tabId) selected = candidates.find(function(item) { return item.tab && item.pinned && item.id === requested.tabId; });
