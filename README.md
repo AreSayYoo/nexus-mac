@@ -70,7 +70,21 @@ The launcher includes Jump Desktop, Dia, Terminal, Finder, VS Code, GitKraken, a
 | Work workspace | Jump Desktop, Dia |
 | Developer workspace | Terminal, Visual Studio Code, GitKraken, Dia |
 
-Workspaces launch apps; they do not arrange windows or open a particular repository. A workspace stops at the first failed launch; earlier apps may already have opened. The catalog and commands are configured together in `server.js`.
+Workspaces launch apps; they do not arrange windows or open a particular repository. A workspace stops at the first failed launch; earlier apps may already have opened. The app catalog and default profiles are configured in `server.js`. Workspace selections can also be changed in the interface.
+
+### Edit a workspace
+
+1. Open **Edit workspaces** below the workspace launch buttons on your Mac or a paired iPad.
+2. Choose **Work workspace** or **Developer workspace**.
+3. Select at least one app. Newly selected apps are added to the end of the launch order.
+4. Use the up/down arrows to change the order, then select **Save workspace**.
+5. Launch the workspace using its regular button. Launches always use the last saved choices.
+
+Settings are saved on the Mac in `.nexus/workspaces.json` and survive a NEXUS restart. Both server modes use the same settings. This local file is excluded from GitHub alongside the pairing key; copy it privately if you want to back up your personal selections. Other paired devices use the saved choices when they launch a workspace. Use **Reload saved choices** to refresh an open editor.
+
+If another device saved changes while your editor was open, NEXUS asks you to reload instead of overwriting them. NEXUS asks before discarding unsaved choices when changing profiles or closing the editor. Your browser may also warn before leaving the page when supported. Empty selections, duplicate apps, unknown apps, and new workspace names are rejected by the server. This version edits the two existing profiles.
+
+If the settings file is corrupt, NEXUS stops at startup with an explanation. With NEXUS stopped, restore a valid copy or move `.nexus/workspaces.json` aside to return to the defaults. Your pairing key is separate and does not need to change.
 
 | Button | macOS app name / bundle |
 | --- | --- |
@@ -111,4 +125,4 @@ After editing your local copy, review and commit changes with GitKraken, then pu
 npm test
 ```
 
-Tests exercise anonymous access restrictions, pairing and key reset, key persistence, host/origin validation, request limits, throttling, both modes, and predefined launcher/workspace/media commands. Test commands simulate macOS actions so no apps open during the suite. An actual iPad-to-Mac connection and macOS Automation prompts require checking on your devices.
+Tests exercise anonymous access restrictions, pairing and key reset, key persistence, host/origin validation, request limits, throttling, both modes, predefined launcher/workspace/media commands, workspace validation, saving and launch order, persistence across restart, conflicting edits, and failed writes. Test commands simulate macOS actions so no apps open during the suite. An actual iPad-to-Mac connection and macOS Automation prompts require checking on your devices.

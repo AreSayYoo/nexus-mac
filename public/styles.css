@@ -21,3 +21,14 @@ textarea,input{width:100%;margin:6px 0 8px;min-width:0}textarea{resize:vertical;
 .eyebrow{font-size:12px;color:#78d9ed;letter-spacing:.15em;margin-top:0}.quiet{background:transparent;color:#a9bfd7;font-size:14px}footer{font-size:12px;margin-top:24px}
 .sr-only{position:absolute;width:1px;height:1px;padding:0;margin:-1px;overflow:hidden;clip:rect(0,0,0,0);white-space:nowrap;border:0}
 @media(max-width:750px){.layout{grid-template-columns:1fr}main{padding:16px}.buttons{grid-template-columns:repeat(2,1fr)}.pair-link{align-items:flex-start;flex-direction:column}header small{font-size:11px}#clock{font-size:24px}}
+
+select{font:inherit;color:inherit;background:#1b2a3e;border:1px solid #34465c;border-radius:10px;padding:12px;width:100%;margin:6px 0 16px;min-height:48px}
+#edit-workspaces{margin-top:12px}#workspace-editor{border-top:1px solid #34465c;margin-top:16px;padding-top:20px}
+#workspace-editor h3{font-size:15px;margin:18px 0 0}#workspace-editor h3+p{font-size:13px;margin:4px 0 10px}
+fieldset{border:0;margin:0;padding:0}legend{color:#a9bfd7;margin-bottom:8px}.workspace-choices{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:8px}
+.workspace-choice{display:flex;align-items:center;gap:10px;padding:10px;border:1px solid #34465c;border-radius:10px;min-height:48px;color:#e4edf8;cursor:pointer}
+.workspace-choice:has(input:checked){background:#1b3444;border-color:#52859b}.workspace-choice input{width:20px;height:20px;flex:0 0 20px;margin:0;accent-color:#78d9ed}
+#workspace-order{padding:0;list-style:none;counter-reset:launch-order}#workspace-order li{counter-increment:launch-order;display:flex;align-items:center;gap:8px;border-bottom:1px solid #26364a;padding:8px 0}
+#workspace-order li::before{content:counter(launch-order);color:#91a4bc;min-width:20px}#workspace-order li span{flex:1}#workspace-order li button{padding:8px;min-width:44px;min-height:44px}
+#workspace-message{min-height:24px;color:#78d9ed}.editor-actions{display:flex;flex-wrap:wrap;gap:8px;margin-bottom:12px}
+select:focus-visible{outline:2px solid #78d9ed;outline-offset:3px}

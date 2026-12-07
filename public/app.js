@@ -9,18 +9,25 @@ let token = storage.get('nexus-pairing-key');
 let authenticated = false, local = false, busy = false;
 let pairingKey = '';
 let requestNumber = 0;
+let workspaceSettings = null, availableApps = [], draftApps = [];
+let activeWorkspace = '', workspaceDirty = false, editorBusy = false;
 function connection(text, online = false) {
   $('connection').textContent = text;
   $('connection').classList.toggle('online', online);
 }
 function setControls() {
   for (const button of document.querySelectorAll('[data-action]')) button.disabled = !authenticated || busy;
+  setEditorControls();
 }
 function needPairing() {
   authenticated = false;
   $('pair-panel').hidden = false;
   $('setup-panel').hidden = true;
   $('forget-device').hidden = true;
+  $('edit-workspaces').hidden = true;
+  $('workspace-editor').hidden = true;
+  workspaceSettings = null;
+  workspaceDirty = false;
   for (const id of ['cpu', 'ram', 'disk']) $(id).textContent = '--';
   connection('Pair this device to connect');
   setControls();
@@ -32,7 +39,7 @@ async function api(url, body) {
   const data = await response.json();
   if (!response.ok) {
     if (response.status === 401 && url !== '/api/pair') needPairing();
-    throw Error(data.error || 'Could not connect to your Mac');
+    throw Object.assign(Error(data.error || 'Could not connect to your Mac'), { status: response.status });
   }
   return data;
 }
@@ -108,6 +115,8 @@ async function connect() {
   $('forget-device').hidden = local;
   $('setup-panel').hidden = !local || !session.lan;
   const catalog = await api('/api/catalog');
+  availableApps = catalog.apps;
+  $('edit-workspaces').hidden = false;
   for (const id of ['profiles', 'apps', 'media']) {
     $(id).replaceChildren();
     for (const name of catalog[id]) {
@@ -125,6 +134,137 @@ async function connect() {
   if (local && session.lan) await showSetup();
   await stats();
 }
+function setEditorControls() {
+  const disabled = !authenticated || busy || editorBusy;
+  $('edit-workspaces').disabled = disabled;
+  for (const control of $('workspace-form').querySelectorAll('input, select, button')) control.disabled = disabled;
+  $('save-workspace').disabled = disabled || !workspaceSettings || !workspaceDirty || draftApps.length === 0;
+  $('workspace-name').disabled = disabled || !workspaceSettings;
+  for (const button of document.querySelectorAll('[data-order-index]')) {
+    const index = Number(button.dataset.orderIndex);
+    button.disabled = disabled || (button.dataset.direction === '-1' ? index === 0 : index === draftApps.length - 1);
+  }
+}
+function updateWorkspaceDirty() {
+  workspaceDirty = JSON.stringify(draftApps) !== JSON.stringify(workspaceSettings.workspaces[activeWorkspace]);
+  $('workspace-message').textContent = draftApps.length === 0 ? 'Choose at least one app.' : workspaceDirty ? 'Unsaved changes' : 'These choices are saved on your Mac.';
+  setEditorControls();
+}
+function renderWorkspaceOrder() {
+  $('workspace-order').replaceChildren();
+  draftApps.forEach((name, index) => {
+    const row = document.createElement('li');
+    const label = document.createElement('span');
+    label.textContent = name;
+    row.append(label);
+    for (const direction of [-1, 1]) {
+      const button = document.createElement('button');
+      button.type = 'button';
+      button.textContent = direction === -1 ? '↑' : '↓';
+      button.setAttribute('aria-label', `Move ${name} ${direction === -1 ? 'earlier' : 'later'}`);
+      button.dataset.orderIndex = index;
+      button.dataset.direction = direction;
+      button.onclick = () => {
+        const target = index + direction;
+        if (target < 0 || target >= draftApps.length) return;
+        [draftApps[index], draftApps[target]] = [draftApps[target], draftApps[index]];
+        renderWorkspaceOrder();
+        updateWorkspaceDirty();
+      };
+      row.append(button);
+    }
+    $('workspace-order').append(row);
+  });
+  setEditorControls();
+}
+function selectWorkspace(name) {
+  activeWorkspace = name;
+  draftApps = [...workspaceSettings.workspaces[name]];
+  $('workspace-name').value = name;
+  $('workspace-choices').replaceChildren();
+  for (const app of availableApps) {
+    const label = document.createElement('label');
+    label.className = 'workspace-choice';
+    const checkbox = document.createElement('input');
+    checkbox.type = 'checkbox';
+    checkbox.checked = draftApps.includes(app);
+    checkbox.onchange = () => {
+      if (checkbox.checked) draftApps.push(app);
+      else draftApps = draftApps.filter(name => name !== app);
+      renderWorkspaceOrder();
+      updateWorkspaceDirty();
+    };
+    const text = document.createElement('span');
+    text.textContent = app;
+    label.append(checkbox, text);
+    $('workspace-choices').append(label);
+  }
+  renderWorkspaceOrder();
+  updateWorkspaceDirty();
+}
+async function loadWorkspaceEditor() {
+  if (!authenticated || editorBusy) return;
+  editorBusy = true;
+  $('workspace-editor').hidden = false;
+  $('workspace-message').textContent = 'Loading saved workspaces…';
+  setEditorControls();
+  try {
+    const settings = await api('/api/workspaces');
+    if (!authenticated) return;
+    workspaceSettings = settings;
+    $('workspace-name').replaceChildren();
+    for (const name of Object.keys(settings.workspaces)) {
+      const option = document.createElement('option');
+      option.value = name;
+      option.textContent = name;
+      $('workspace-name').append(option);
+    }
+    selectWorkspace(Object.hasOwn(settings.workspaces, activeWorkspace) ? activeWorkspace : Object.keys(settings.workspaces)[0]);
+  } catch (error) { $('workspace-message').textContent = error.message; }
+  finally { editorBusy = false; setEditorControls(); }
+}
+$('edit-workspaces').onclick = () => {
+  if (!$('workspace-editor').hidden) { $('workspace-name').focus(); return; }
+  loadWorkspaceEditor();
+};
+$('workspace-name').onchange = () => {
+  if (workspaceDirty && !confirm('Discard your unsaved workspace changes?')) {
+    $('workspace-name').value = activeWorkspace;
+    return;
+  }
+  selectWorkspace($('workspace-name').value);
+};
+$('reload-workspaces').onclick = () => {
+  if (workspaceDirty && !confirm('Reload the saved choices and discard your unsaved changes?')) return;
+  loadWorkspaceEditor();
+};
+$('close-workspace-editor').onclick = () => {
+  if (workspaceDirty && !confirm('Discard your unsaved workspace changes?')) return;
+  workspaceDirty = false;
+  $('workspace-editor').hidden = true;
+  $('edit-workspaces').focus();
+};
+$('workspace-form').onsubmit = async event => {
+  event.preventDefault();
+  if (!authenticated || busy || editorBusy || !workspaceSettings || !workspaceDirty || draftApps.length === 0) return;
+  editorBusy = true;
+  setEditorControls();
+  $('workspace-message').textContent = 'Saving to your Mac…';
+  try {
+    const saved = await api('/api/workspaces', { name: activeWorkspace, apps: draftApps, revision: workspaceSettings.revision });
+    if (!authenticated) return;
+    workspaceSettings = saved;
+    selectWorkspace(activeWorkspace);
+    $('workspace-message').textContent = 'Saved. Your workspace will open these apps in this order.';
+    $('status').textContent = `Saved ${activeWorkspace}`;
+  } catch (error) {
+    $('workspace-message').textContent = error.status === 409 ? `${error.message} Use “Reload saved choices” to see the latest settings.` : error.message;
+  } finally { editorBusy = false; setEditorControls(); }
+};
+window.addEventListener('beforeunload', event => {
+  if (workspaceDirty) { event.preventDefault(); event.returnValue = ''; }
+});
+
 async function pair(key) {
   await api('/api/pair', { key });
   token = key;

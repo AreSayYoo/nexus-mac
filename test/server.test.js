@@ -3,7 +3,7 @@ const assert = require('node:assert/strict');
 const fs = require('node:fs');
 const os = require('node:os');
 const path = require('node:path');
-const { createNexus, isPrivateAddress } = require('../server');
+const { createNexus, isPrivateAddress, validateWorkspaceApps } = require('../server');
 
 const system = {
   networkInterfaces: () => ({ en0: [{ family: 'IPv4', internal: false, address: '192.168.1.20' }] }),
@@ -184,3 +184,96 @@ test('only private IPv4 address ranges are treated as home network addresses', (
   assert.equal(response.json().uptime, null);
   assert.equal(response.json().ram, 75);
  });
+
+
+test('workspace app validator accepts known unique app names and rejects invalid values', () => {
+  assert.equal(validateWorkspaceApps(['Dia', 'GitKraken']), true);
+  for (const value of [null, {}, 'Dia', [], ['Unknown App'], ['Dia', 'Dia'], ['__proto__'], ['Visual Studio Code'], ['Dia', 1], new Array(2)]) {
+    assert.equal(validateWorkspaceApps(value), false);
+  }
+});
+
+test('paired iPad can save a workspace and launch its selected apps in order', async t => {
+  const app = fixture(t);
+  const initial = (await app.request('/api/workspaces', { token: app.key() })).json();
+  assert.equal(initial.revision, 0);
+  assert.deepEqual(initial.workspaces['Work workspace'], ['Jump Desktop', 'Dia']);
+  const response = await app.request('/api/workspaces', {
+    token: app.key(), body: { name: 'Work workspace', apps: ['GitKraken', 'Dia'], revision: initial.revision },
+  });
+  assert.equal(response.status, 200);
+  assert.equal(response.json().revision, 1);
+  assert.deepEqual(response.json().workspaces['Work workspace'], ['GitKraken', 'Dia']);
+  assert.deepEqual(response.json().workspaces['Developer workspace'], initial.workspaces['Developer workspace']);
+  app.calls.length = 0;
+  assert.equal((await app.request('/api/action', { token: app.key(), body: { action: 'Work workspace' } })).status, 200);
+  assert.deepEqual(app.calls, [['open', ['-a', 'GitKraken']], ['open', ['-a', 'Dia']]]);
+  const saved = JSON.parse(fs.readFileSync(path.join(app.directory, 'workspaces.json'), 'utf8'));
+  assert.equal(saved.schemaVersion, 1);
+  assert.equal(fs.statSync(path.join(app.directory, 'workspaces.json')).mode & 0o777, 0o600);
+});
+
+test('unpaired devices and cross-site requests cannot read or edit workspace settings', async t => {
+  const app = fixture(t);
+  assert.equal((await app.request('/api/workspaces')).status, 401);
+  const body = { name: 'Work workspace', apps: ['Music'], revision: 0 };
+  assert.equal((await app.request('/api/workspaces', { body })).status, 401);
+  assert.equal((await app.request('/api/workspaces', { token: app.key(), body, headers: { origin: 'http://evil.example' } })).status, 403);
+  assert.equal(fs.existsSync(path.join(app.directory, 'workspaces.json')), false);
+});
+
+test('invalid workspace names, app choices, and revisions never modify settings', async t => {
+  const app = fixture(t);
+  const defaults = (await app.request('/api/workspaces', local)).json();
+  const valid = { name: 'Work workspace', apps: ['Dia'], revision: 0 };
+  for (const patch of [
+    { name: '__proto__' }, { name: 'Dia' }, { name: null }, { apps: [] }, { apps: ['Dia', 'Dia'] },
+    { apps: ['Unknown App'] }, { apps: ['__proto__'] }, { apps: [null] }, { revision: -1 }, { revision: '0' }, { revision: null },
+  ]) {
+    assert.equal((await app.request('/api/workspaces', { ...local, body: { ...valid, ...patch } })).status, 400);
+  }
+  assert.deepEqual((await app.request('/api/workspaces', local)).json(), defaults);
+  assert.equal(fs.existsSync(path.join(app.directory, 'workspaces.json')), false);
+});
+
+test('stale edits from another device are rejected without overwriting the newer settings', async t => {
+  const app = fixture(t);
+  const first = await app.request('/api/workspaces', { ...local, body: { name: 'Work workspace', apps: ['Finder'], revision: 0 } });
+  assert.equal(first.status, 200);
+  const stale = await app.request('/api/workspaces', { token: app.key(), body: { name: 'Work workspace', apps: ['Music'], revision: 0 } });
+  assert.equal(stale.status, 409);
+  assert.deepEqual((await app.request('/api/workspaces', local)).json().workspaces['Work workspace'], ['Finder']);
+});
+
+test('saved workspaces survive a server restart, including in Mac-only mode', async t => {
+  const app = fixture(t, false);
+  assert.equal((await app.request('/api/workspaces', { ...local, body: { name: 'Developer workspace', apps: ['GitKraken', 'Terminal'], revision: 0 } })).status, 200);
+  const calls = [];
+  const restarted = createNexus({ dataDirectory: app.directory, system, run: async (command, args) => { calls.push([command, args]); } });
+  t.after(restarted.dispose);
+  let status;
+  await restarted.handler({ method: 'POST', url: '/api/action', headers: { host: 'localhost:3000', origin: 'http://localhost:3000', 'content-type': 'application/json' }, socket: { remoteAddress: '127.0.0.1' }, async *[Symbol.asyncIterator]() { yield JSON.stringify({ action: 'Developer workspace' }); } }, { setHeader() {}, writeHead(value) { status = value; }, end() {} });
+  assert.equal(status, 200);
+  assert.deepEqual(calls, [['open', ['-a', 'GitKraken']], ['open', ['-a', 'Terminal']]]);
+});
+
+test('failed disk write leaves the previous workspace active and reports an error', async t => {
+  const app = fixture(t);
+  // A directory at the file path makes the atomic rename fail, without relying on root/file permissions.
+  fs.mkdirSync(path.join(app.directory, 'workspaces.json'));
+  const response = await app.request('/api/workspaces', { ...local, body: { name: 'Work workspace', apps: ['Music'], revision: 0 } });
+  assert.equal(response.status, 500);
+  const current = (await app.request('/api/workspaces', local)).json();
+  assert.equal(current.revision, 0);
+  assert.deepEqual(current.workspaces['Work workspace'], ['Jump Desktop', 'Dia']);
+  assert.equal(fs.readdirSync(app.directory).some(name => name.endsWith('.tmp')), false);
+});
+
+test('corrupt or unsafe saved configuration fails clearly instead of launching unexpected apps', t => {
+  const app = fixture(t);
+  const filename = path.join(app.directory, 'workspaces.json');
+  for (const saved of ['{', JSON.stringify({ schemaVersion: 1, revision: 1, workspaces: { 'Work workspace': ['Unknown App'], 'Developer workspace': ['Dia'] } })]) {
+    fs.writeFileSync(filename, saved);
+    assert.throws(() => createNexus({ dataDirectory: app.directory, system }), /Cannot load .nexus\/workspaces.json/);
+  }
+});

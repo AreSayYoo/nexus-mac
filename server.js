@@ -9,7 +9,7 @@ const apps = {
   'Jump Desktop': 'Jump Desktop', Dia: 'Dia', Terminal: 'Terminal', Finder: 'Finder',
   'VS Code': 'Visual Studio Code', GitKraken: 'GitKraken', Music: 'Music',
 };
-const workspaces = {
+const defaultWorkspaces = {
   'Work workspace': ['Jump Desktop', 'Dia'],
   'Developer workspace': ['Terminal', 'VS Code', 'GitKraken', 'Dia'],
 };
@@ -39,10 +39,14 @@ function networkAddresses(interfaces) {
     .map(item => item.address))];
 }
 
-function pairingStore(directory) {
-  if (fs.existsSync(directory) && fs.lstatSync(directory).isSymbolicLink()) throw Error('Pairing directory must not be a symbolic link');
+function ensurePrivateDirectory(directory) {
+  if (fs.existsSync(directory) && fs.lstatSync(directory).isSymbolicLink()) throw Error('NEXUS data directory must not be a symbolic link');
   fs.mkdirSync(directory, { recursive: true, mode: 0o700 });
   fs.chmodSync(directory, 0o700);
+}
+
+function pairingStore(directory) {
+  ensurePrivateDirectory(directory);
   const filename = path.join(directory, 'pairing-key');
   const generate = () => crypto.randomBytes(32).toString('base64url');
   if (!fs.existsSync(filename)) fs.writeFileSync(filename, generate(), { flag: 'wx', mode: 0o600 });
@@ -63,6 +67,69 @@ function pairingStore(directory) {
   };
 }
 
+function validateWorkspaceApps(appNames) {
+  if (!Array.isArray(appNames) || appNames.length === 0 || appNames.length > Object.keys(apps).length) {
+    return false;
+  }
+
+  const allAppsExist = Array.from(appNames).every(name =>
+    typeof name === 'string' && Object.hasOwn(apps, name)
+  );
+
+  const noDuplicates =
+    new Set(appNames).size === appNames.length;
+
+  return allAppsExist && noDuplicates;
+}
+
+function workspaceStore(directory) {
+  const filename = path.join(directory, 'workspaces.json');
+  let workspaces = Object.fromEntries(Object.entries(defaultWorkspaces).map(([name, selected]) => [name, [...selected]]));
+  let revision = 0;
+  if (fs.existsSync(directory) && fs.lstatSync(directory).isSymbolicLink()) throw Error('NEXUS data directory must not be a symbolic link');
+  if (fs.existsSync(filename)) {
+    try {
+      const info = fs.lstatSync(filename);
+      if (!info.isFile() || info.isSymbolicLink() || info.size > 65536) throw Error();
+      const saved = JSON.parse(fs.readFileSync(filename, 'utf8'));
+      const names = Object.keys(defaultWorkspaces);
+      if (saved.schemaVersion !== 1 || !Number.isSafeInteger(saved.revision) || saved.revision < 0 ||
+          !saved.workspaces || typeof saved.workspaces !== 'object' || Array.isArray(saved.workspaces) ||
+          Object.keys(saved.workspaces).length !== names.length ||
+          !names.every(name => Object.hasOwn(saved.workspaces, name) && validateWorkspaceApps(saved.workspaces[name]))) throw Error();
+      workspaces = saved.workspaces;
+      revision = saved.revision;
+    } catch {
+      throw Error('Cannot load .nexus/workspaces.json. Restore a valid copy, or move it aside to use the default workspaces.');
+    }
+  }
+  const snapshot = () => ({ revision, workspaces: Object.fromEntries(Object.entries(workspaces).map(([name, selected]) => [name, [...selected]])) });
+  return {
+    snapshot,
+    save(name, selected, expectedRevision) {
+      if (expectedRevision !== revision) {
+        throw Object.assign(Error('Workspace settings changed on another device. Reload the editor and try again.'), { status: 409 });
+      }
+      const next = snapshot().workspaces;
+      next[name] = [...selected];
+      const temporary = path.join(directory, `workspaces-${crypto.randomBytes(8).toString('hex')}.tmp`);
+      try {
+        ensurePrivateDirectory(directory);
+        if (fs.existsSync(filename) && fs.lstatSync(filename).isSymbolicLink()) throw Error();
+        fs.writeFileSync(temporary, JSON.stringify({ schemaVersion: 1, revision: revision + 1, workspaces: next }, null, 2) + '\n', { flag: 'wx', mode: 0o600 });
+        fs.renameSync(temporary, filename);
+      } catch {
+        try { fs.unlinkSync(temporary); } catch {}
+        throw Error('Could not save workspace settings. Check that NEXUS can write to its .nexus folder.');
+      }
+      // Publish the new in-memory settings only after the file was saved successfully.
+      workspaces = next;
+      revision++;
+      return snapshot();
+    },
+  };
+}
+
 function createNexus(options = {}) {
   const lan = options.lan === true;
   const port = options.port ?? 3000;
@@ -78,7 +145,9 @@ function createNexus(options = {}) {
     if (localName) allowedHosts.add(`${localName}:${port}`);
   }
   const urls = lan ? [...addresses, ...(localName ? [localName] : [])].map(host => `http://${host}:${port}`) : [];
-  const store = lan ? pairingStore(options.dataDirectory || path.join(__dirname, '.nexus')) : null;
+  const dataDirectory = options.dataDirectory || path.join(__dirname, '.nexus');
+  const workspaceSettings = workspaceStore(dataDirectory);
+  const store = lan ? pairingStore(dataDirectory) : null;
   const hash = value => crypto.createHash('sha256').update(value).digest();
   const matchesKey = value => typeof value === 'string' && value.length <= 128 &&
     crypto.timingSafeEqual(hash(value), hash(store.get()));
@@ -99,6 +168,8 @@ function createNexus(options = {}) {
     previous = next;
   }, 1000);
   timer.unref();
+
+
 
   const staticFiles = {
     '/': ['index.html', 'text/html; charset=utf-8'],
@@ -191,7 +262,23 @@ function createNexus(options = {}) {
         return send(200, { ok: true });
       }
       if (req.method === 'GET' && req.url === '/api/catalog') {
-        return send(200, { apps: Object.keys(apps), profiles: Object.keys(workspaces), media });
+        return send(200, { apps: Object.keys(apps), profiles: Object.keys(defaultWorkspaces), media });
+      }
+      if (req.method === 'GET' && req.url === '/api/workspaces') {
+        return send(200, workspaceSettings.snapshot());
+      }
+      if (req.method === 'POST' && req.url === '/api/workspaces') {
+        const { name, apps: appNames, revision } = await readBody(req);
+        if (typeof name !== 'string' || !Object.hasOwn(defaultWorkspaces, name)) {
+          return send(400, { error: 'Choose an existing workspace' });
+        }
+        if (!validateWorkspaceApps(appNames)) {
+          return send(400, { error: 'Choose at least one known app, with no duplicates' });
+        }
+        if (!Number.isSafeInteger(revision) || revision < 0) {
+          return send(400, { error: 'Load the workspace before saving it' });
+        }
+        return send(200, workspaceSettings.save(name, appNames, revision));
       }
       if (req.method === 'GET' && req.url === '/api/stats') {
         let disk = null;
@@ -204,8 +291,9 @@ function createNexus(options = {}) {
         const { action } = await readBody(req);
         if (typeof action !== 'string') return send(400, { error: 'Choose an action' });
         if (Object.hasOwn(apps, action)) await run('open', ['-a', apps[action]]);
-        else if (Object.hasOwn(workspaces, action)) {
-          for (const app of workspaces[action]) await run('open', ['-a', apps[app]]);
+        else if (Object.hasOwn(defaultWorkspaces, action)) {
+          const selectedApps = workspaceSettings.snapshot().workspaces[action];
+          for (const app of selectedApps) await run('open', ['-a', apps[app]]);
         } else if (action === 'Play / Pause') await run('osascript', ['-e', 'tell application "Music" to playpause']);
         else if (action === 'Volume up' || action === 'Volume down') {
           await run('osascript', ['-e', `set volume output volume (output volume of (get volume settings) ${action === 'Volume up' ? '+' : '-'} 10)`]);
@@ -247,4 +335,4 @@ if (require.main === module) {
   }
 }
 
-module.exports = { createNexus, isPrivateAddress };
+module.exports = { createNexus, isPrivateAddress, validateWorkspaceApps };

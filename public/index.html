@@ -41,7 +41,26 @@
   </section>
   <div class="layout">
     <div>
-      <section><h2>Workspace profiles</h2><div class="buttons" id="profiles"></div></section>
+      <section>
+        <h2>Workspace profiles</h2><div class="buttons" id="profiles"></div>
+        <button id="edit-workspaces" type="button" class="quiet" hidden>Edit workspaces</button>
+        <div id="workspace-editor" hidden>
+          <form id="workspace-form">
+            <label for="workspace-name">Workspace to edit</label>
+            <select id="workspace-name"></select>
+            <fieldset><legend>Apps to open</legend><div id="workspace-choices" class="workspace-choices"></div></fieldset>
+            <h3>Launch order</h3><p class="muted">Selected apps open from top to bottom.</p>
+            <ol id="workspace-order"></ol>
+            <p id="workspace-message" role="status" aria-live="polite"></p>
+            <div class="editor-actions">
+              <button id="save-workspace" type="submit">Save workspace</button>
+              <button id="reload-workspaces" type="button" class="quiet">Reload saved choices</button>
+              <button id="close-workspace-editor" type="button" class="quiet">Close</button>
+            </div>
+          </form>
+          <small>Saved on your Mac. Available to your paired devices.</small>
+        </div>
+      </section>
       <section><h2>Application launcher</h2><div class="buttons" id="apps"></div></section>
       <section><h2>Media controls · Apple Music</h2><div class="buttons" id="media"></div></section>
       <p id="status" role="status">Connecting…</p>
