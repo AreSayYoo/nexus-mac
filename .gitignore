@@ -1,0 +1,12 @@
+# macOS
+.DS_Store
+
+# Local dependencies and logs
+node_modules/
+*.log
+.npm/
+
+# Local credentials and configuration
+.env
+.env.*
+!.env.example
