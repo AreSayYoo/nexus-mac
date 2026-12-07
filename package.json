@@ -1,1 +1,13 @@
-{"name":"nexus-mac","version":"1.0.0","private":true,"scripts":{"start":"node server.js"},"engines":{"node":">=18"}}
+{
+  "name": "nexus-mac",
+  "version": "1.1.0",
+  "private": true,
+  "scripts": {
+    "start": "node server.js",
+    "start:lan": "node server.js --lan",
+    "test": "node --test"
+  },
+  "engines": {
+    "node": ">=18"
+  }
+}

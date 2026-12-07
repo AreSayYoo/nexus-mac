@@ -10,3 +10,6 @@ node_modules/
 .env
 .env.*
 !.env.example
+
+# Private device pairing keys (never publish)
+.nexus/
