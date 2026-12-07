@@ -128,7 +128,17 @@ function createDiaController(run) {
       return { running: result.running === true, pins, profiles: result.profiles.filter(name => typeof name === 'string' && name.length <= 100 && !/[\u0000-\u001f\u007f]/.test(name)).slice(0, 100) };
     },
     async open(site) {
-      const result = await call('open', site);
+      // Most clicks have a saved pin ID: one native call, with no full tab scan.
+      if (site.tabId) {
+        let result;
+        try { result = (await run('osascript', [path.join(__dirname, 'scripts', 'focus.applescript'), site.tabId, site.profile || ''])).trim(); }
+        catch { throw Object.assign(Error('Could not switch Dia tabs. Check macOS Automation permission for the process running NEXUS.'), { status: 503 }); }
+        if (result === 'focused') return { ok: true, behavior: 'focused', name: site.name };
+        if (result === 'not_confirmed') throw Object.assign(Error('Dia has not confirmed the tab switch. Wait a moment and try again.'), { status: 409 });
+        if (result === 'not_running' && site.profile) throw Object.assign(Error('Open Dia and your saved profile on the Mac first, then try again.'), { status: 409 });
+        if (!['not_found', 'not_running'].includes(result)) throw Object.assign(Error('Dia returned an unexpected focus response'), { status: 503 });
+      }
+      const result = await call('open', { ...site, tabId: '' });
       if (result.error) throw Object.assign(Error(result.error), { status: 409 });
       if (result.action === 'open-url') {
         try { await run('open', ['-a', 'Dia', site.url]); }

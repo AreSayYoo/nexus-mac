@@ -46,22 +46,37 @@ test('automation errors do not expose URLs or silently open another profile', as
   await assert.rejects(missing.open({}), error => error.status===409);
 });
 
-function automationFixture({running=true, active='Personal', pinURL='https://example.com/current'}={}) {
+function automationFixture({running=true, active='Personal', pinURL='https://example.com/current', confirmFocus=true}={}) {
   const focused=[], created=[];
-  const tab=(id,url,pinned) => ({properties:()=>({id,url,title:id,ispinned:pinned}),focus:()=>focused.push(id)});
+  let selectedId='personal', propertiesRead=0;
+  const tab=(id,url,pinned) => ({_id:id,properties:()=>{propertiesRead++;return {id,url,title:id,ispinned:pinned};},focus:()=>{focused.push(id);if(confirmFocus)selectedId=id;}});
   const profiles=[];
+  function accessor(read, onPush) {
+    return new Proxy(read,{get(target,key){
+      if(key==='id')return ()=>read().map(tab=>tab._id);
+      if(key==='push')return item=>{read().push(item);onPush(item);};
+      if(typeof key==='string' && /^\d+$/.test(key))return read()[Number(key)];
+      return Reflect.get(target,key);
+    }});
+  }
   function profile(name,tabs) {
-    const get=()=>tabs;get.push=item=>{tabs.push(item);created.push({name,url:item.properties().url});};
+    const get=accessor(()=>tabs,item=>created.push({name,url:item.properties().url}));
     const p={name:()=>name,tabs:get,focus:()=>{active=name;}};profiles.push(p);return p;
   }
   profile('Personal',[tab('personal','https://example.com/',true)]);
   profile('Work',[tab('work-pin',pinURL,true),tab('work-tab','https://example.com/existing',false)]);
-  const window={profiles:()=>profiles,tabs:()=>profiles.find(p=>p.name()===active).tabs()};
+  const window={profiles:()=>profiles,tabs:accessor(()=>profiles.find(p=>p.name()===active).tabs(),()=>{}),activeTab:{id:()=>selectedId}};
   Object.defineProperty(window,'activeProfile',{get:()=>profiles.find(p=>p.name()===active)});
   const dia={running:()=>running,windows:()=>[window],activate(){},Tab:props=>tab('new-tab',props.url,false)};
-  const scope={Application:()=>dia};
+  const scope={Application:()=>dia,delay(){}};
   vm.runInNewContext(fs.readFileSync(path.join(__dirname,'../scripts/dia.js'),'utf8'),scope);
-  return {focused,created,call:(operation,value={})=>JSON.parse(scope.run([operation,JSON.stringify(value)]))};
+  scope.focusPinWithAppleScript=(id,profileName)=>{
+    const p=profiles.find(profile=>(!profileName||profile.name()===profileName)&&profile.tabs().some(tab=>tab._id===id));
+    if(!p)return 'not_found';
+    p.focus();p.tabs().find(tab=>tab._id===id).focus();
+    return selectedId===id?'focused':'not_confirmed';
+  };
+  return {focused,created,propertiesRead:()=>propertiesRead,call:(operation,value={})=>JSON.parse(scope.run([operation,JSON.stringify(value)]))};
 }
 test('Dia pin discovery lists only pins across profiles without focusing tabs', () => {
   const app=automationFixture();
@@ -91,4 +106,38 @@ test('missing explicit profiles are reported without opening in another profile'
   assert.equal(closed.call('pins').running,false);
   assert.equal(closed.call('open',{url:'https://example.com/'}).action,'open-url');
   assert.match(closed.call('open',{profile:'Work',url:'https://example.com/'}).error,/Open Dia/);
+});
+
+test('saved pin switching skips the full tab-properties scan', () => {
+  const app=automationFixture();
+  assert.equal(app.call('open',{profile:'Work',tabId:'work-pin',url:'https://example.com/original'}).action,'focused');
+  assert.equal(app.propertiesRead(),0);
+});
+test('a focus command is not reported successful when Dia selects a different tab', () => {
+  const app=automationFixture({confirmFocus:false});
+  assert.match(app.call('open',{profile:'Work',tabId:'work-pin',url:'https://example.com/original'}).error,/not confirmed/);
+});
+
+
+test('saved pin controller uses one native focus call without enumerating tabs', async () => {
+  const calls=[];
+  const controller=createDiaController(async (cmd,args)=>{calls.push([cmd,args]);return 'focused\n';});
+  const site={name:'Gmail',url:'https://example.com/',profile:'Work',tabId:'known-pin'};
+  assert.equal((await controller.open(site)).behavior,'focused');
+  assert.equal(calls.length,1);
+  assert.equal(calls[0][0],'osascript');
+  assert(calls[0][1][0].endsWith('/scripts/focus.applescript'));
+  assert.deepEqual(calls[0][1].slice(1),['known-pin','Work']);
+});
+test('a missing pin falls back to URL lookup; unconfirmed focus does not claim success', async () => {
+  const calls=[];
+  const fallback=createDiaController(async(cmd,args)=>{calls.push(args);return calls.length===1?'not_found':JSON.stringify({action:'focused'});});
+  const site={name:'Gmail',url:'https://example.com/',profile:'Work',tabId:'old-pin'};
+  assert.equal((await fallback.open(site)).behavior,'focused');
+  assert.equal(calls.length,2);
+  assert.equal(JSON.parse(calls[1].at(-1)).tabId,'');
+  let count=0;
+  const unconfirmed=createDiaController(async()=>{count++;return 'not_confirmed';});
+  await assert.rejects(unconfirmed.open(site),error=>error.status===409);
+  assert.equal(count,1);
 });

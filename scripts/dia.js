@@ -1,3 +1,22 @@
+// Native AppleScript avoids Dia's unreliable JavaScript tab-focus command.
+function focusPinWithAppleScript(tabId, profileName) {
+  ObjC.import('Foundation');
+  const processArgs = ObjC.deepUnwrap($.NSProcessInfo.processInfo.arguments);
+  const scriptPath = processArgs.find(function(value) { return /\/dia\.js$/.test(String(value)); });
+  if (!scriptPath) throw Error('Cannot locate Dia focus helper');
+  const task = $.NSTask.alloc.init;
+  task.launchPath = '/usr/bin/osascript';
+  task.arguments = $([String(scriptPath).replace(/dia\.js$/, 'focus.applescript'), tabId, profileName || '']);
+  const output = $.NSPipe.pipe;
+  task.standardOutput = output;
+  task.standardError = $.NSPipe.pipe;
+  task.launch;
+  const data = output.fileHandleForReading.readDataToEndOfFile;
+  task.waitUntilExit;
+  if (task.terminationStatus !== 0) throw Error('Dia native focus failed');
+  return ObjC.unwrap($.NSString.alloc.initWithDataEncoding(data, $.NSUTF8StringEncoding)).trim();
+}
+
 // Runs under macOS JavaScript for Automation, not Node. All caller data arrives as arguments.
 function run(argv) {
   const dia = Application('/Applications/Dia.app');
@@ -8,6 +27,11 @@ function run(argv) {
     if (operation === 'pins') return JSON.stringify({ running: false, pins: [], profiles: [] });
     if (requested.profile) return JSON.stringify({ error: 'Open Dia and your saved profile on the Mac first, then try again.' });
     return JSON.stringify({ action: 'open-url' });
+  }
+  if (operation === 'open' && requested.tabId) {
+    const result = focusPinWithAppleScript(requested.tabId, requested.profile);
+    if (result === 'focused') return JSON.stringify({ action: 'focused' });
+    if (result !== 'not_found') return JSON.stringify({ error: 'Dia has not confirmed the tab switch. Wait a moment and try again.' });
   }
   const windows = dia.windows();
   const sources = [];
@@ -58,18 +82,8 @@ function run(argv) {
     selected = matches.find(function(item) { return item.pinned; }) || matches[0];
   }
   if (selected) {
-    dia.activate();
-    selected.profile.focus();
-    // Resolve again after switching profiles; Dia can invalidate references from inactive profiles.
-    const visible = selected.window.tabs();
-    for (let i = 0; i < visible.length; i++) {
-      if (String(visible[i].properties().id) === selected.id) {
-        visible[i].focus();
-        return JSON.stringify({ action: 'focused' });
-      }
-    }
-    selected.tab.focus();
-    return JSON.stringify({ action: 'focused' });
+    const result = focusPinWithAppleScript(selected.id, selected.profileName);
+    return JSON.stringify(result === 'focused' ? { action: 'focused' } : { error: 'Dia has not confirmed the tab switch. Try loading your pins again.' });
   }
   const destination = candidates.find(function(item) { return item.profileName === targetName; });
   if (requested.profile && !destination) return JSON.stringify({ error: 'The saved Dia profile is not available. Open it on your Mac or update this shortcut.' });
@@ -78,8 +92,9 @@ function run(argv) {
     destination.profile.focus();
     destination.profile.tabs.push(dia.Tab({ url: requested.url }));
     const tabs = destination.profile.tabs();
-    tabs[tabs.length - 1].focus();
-    return JSON.stringify({ action: 'opened' });
+    const createdId = String(tabs[tabs.length - 1].properties().id);
+    const result = focusPinWithAppleScript(createdId, destination.profileName);
+    return JSON.stringify(result === 'focused' ? { action: 'opened' } : { error: 'The tab opened, but Dia has not confirmed its selection.' });
   }
   return JSON.stringify({ action: 'open-url' });
 }

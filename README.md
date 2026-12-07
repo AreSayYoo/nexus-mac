@@ -112,7 +112,7 @@ Website buttons are modular. NEXUS starts with **Slack, Confluence, Gmail, Jira,
 
 The pin picker reads pinned-tab titles, URLs, and profile names across Dia's available profiles; it does not read page contents. It runs only when you ask to load pins. A paired iPad can use the same picker.
 
-When you tap a configured shortcut, NEXUS first looks for the selected pin in the saved profile. Its tab reference lets NEXUS focus the same pin even if you have navigated away from its original URL. If that pin is unavailable, NEXUS looks for an exact matching URL in that profile, preferring a pin over an ordinary tab. It does not reload, close, repin, or overwrite an existing tab. If nothing matches, it opens a new ordinary tab at the saved URL.
+When you tap a configured shortcut with a saved pin, NEXUS uses a direct native AppleScript lookup of that tab's ID in the saved profile, avoiding a full scan of every tab's properties. It switches profiles only when necessary and confirms that the requested tab is selected in Dia's front window before reporting success. Its tab reference lets NEXUS focus the same pin even if you have navigated away from its original URL. If that pin is unavailable, NEXUS looks for an exact matching URL in that profile, preferring a pin over an ordinary tab. It does not reload, close, repin, or overwrite an existing tab. If nothing matches, it opens a new ordinary tab at the saved URL.
 
 A missing explicitly named profile produces an explanation rather than opening in another account. With no profile specified, NEXUS uses the active Dia profile when available. If Dia is closed and no profile was specified, the URL is opened in Dia using its normal external-link behavior. If you saved an explicit profile, open Dia first so NEXUS can find it. Private/incognito windows are not an intended target.
 
@@ -124,7 +124,7 @@ Select **+ Add website**, give the button a unique name, then choose a Dia pin o
 
 All shortcut settings are stored on your Mac in `.nexus/sites.json`, survive a restart, and are available to paired devices. This file is ignored by Git, so private work URLs, profile names, and pin identities stay out of the public repository. To back up your personal shortcuts, copy this file privately. GitHub stores the feature's source code, not your configured links. A settings conflict asks you to reload saved links before saving. If this settings file becomes corrupt, restore a valid copy or move it aside with NEXUS stopped; this resets website shortcuts to the initial entries without changing workspace settings or pairing keys.
 
-The native integration uses Dia's installed scripting dictionary via macOS JavaScript for Automation. If it cannot control Dia, check **System Settings → Privacy & Security → Automation** for the process running NEXUS. New tabs, existing-tab focus, and pin discovery depend on that permission. [Dia's AppleScript support](https://www.diabrowser.com/changelog/mac/1-7-0).
+The native integration uses Dia's installed scripting dictionary via macOS JavaScript for Automation. If it cannot control Dia, check **System Settings → Privacy & Security → Automation** for the process running NEXUS. New tabs, existing-tab focus, and pin discovery depend on that permission. If switching feels slow, reload NEXUS and check for macOS permission prompts. A browser page may still take time to render after its tab has been selected. [Dia's AppleScript support](https://www.diabrowser.com/changelog/mac/1-7-0).
 
 ## Install GitKraken Desktop
 
