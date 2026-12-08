@@ -5,6 +5,8 @@ const path = require('node:path');
 const crypto = require('node:crypto');
 const { execFile } = require('node:child_process');
 const { createSiteStore, createDiaController } = require('./sites');
+const { validId, createShortcutStore, createShortcutController } = require('./shortcuts');
+const { createClipboardController } = require('./clipboard');
 const { resolveDataDirectory } = require('./scripts/background');
 const version = require('./package.json').version;
 
@@ -155,6 +157,9 @@ function createNexus(options = {}) {
   const workspaceSettings = workspaceStore(dataDirectory, () => appSettings.registry());
   const siteSettings = createSiteStore(dataDirectory);
   const dia = options.dia || createDiaController(run);
+  const shortcutSettings = createShortcutStore(dataDirectory);
+  const shortcuts = options.shortcuts || createShortcutController();
+  const clipboard = options.clipboard || createClipboardController();
   const store = lan ? pairingStore(dataDirectory) : null;
   const hash = value => crypto.createHash('sha256').update(value).digest();
   const matchesKey = value => typeof value === 'string' && value.length <= 128 &&
@@ -181,6 +186,7 @@ function createNexus(options = {}) {
     '/': ['index.html', 'text/html; charset=utf-8'],
     '/app.js': ['app.js', 'text/javascript; charset=utf-8'],
     '/connection.js': ['connection.js', 'text/javascript; charset=utf-8'],
+    '/tools.js': ['tools.js', 'text/javascript; charset=utf-8'],
     '/styles.css': ['styles.css', 'text/css; charset=utf-8'],
     '/manifest.webmanifest': ['manifest.webmanifest', 'application/manifest+json'],
     '/icon.svg': ['icon.svg', 'image/svg+xml'],
@@ -277,6 +283,40 @@ function createNexus(options = {}) {
         return send(200, { apps: Object.keys(appSettings.registry()), launcherApps: appSettings.visibleNames(), profiles: Object.keys(defaultWorkspaces), media });
       }
       if (req.method === 'GET' && req.url === '/api/apps') return send(200, appSettings.snapshot());
+      if (req.method === 'GET' && req.url === '/api/shortcuts') return send(200, shortcutSettings.snapshot());
+      if (req.method === 'POST' && req.url === '/api/shortcuts/open') {
+        await readBody(req);
+        try { await run('/usr/bin/open', ['-a', 'Shortcuts']); }
+        catch { return send(503, { error: 'Could not open Shortcuts. Open it from Applications on your Mac.' }); }
+        return send(200, { ok: true });
+      }
+      if (req.method === 'GET' && req.url === '/api/shortcuts/available') return send(200, { shortcuts: await shortcuts.available() });
+      if (req.method === 'GET' && req.url === '/api/shortcuts/run') return send(200, { run: shortcuts.snapshot() });
+      if (req.method === 'POST' && req.url === '/api/shortcuts') {
+        const { id, revision } = await readBody(req);
+        if (!validId(id)) return send(400, { error: 'Choose a shortcut from your Mac’s list' });
+        shortcutSettings.checkRevision(revision);
+        const entry = (await shortcuts.available()).find(item => item.id === id.toLowerCase());
+        if (!entry) return send(400, { error: 'This shortcut is no longer in your Mac’s list. Reload the list and try again.' });
+        return send(200, shortcutSettings.add(entry, revision));
+      }
+      if (req.method === 'POST' && req.url === '/api/shortcuts/remove') {
+        const { id, revision } = await readBody(req);
+        return send(200, shortcutSettings.remove(id, revision));
+      }
+      if (req.method === 'POST' && req.url === '/api/shortcuts/run') {
+        const { id } = await readBody(req);
+        return send(202, { run: shortcuts.start(shortcutSettings.get(id)) });
+      }
+      // Both clipboard directions require an intentional, same-origin button press.
+      if (req.method === 'POST' && req.url === '/api/clipboard/read') {
+        await readBody(req);
+        return send(200, await clipboard.read());
+      }
+      if (req.method === 'POST' && req.url === '/api/clipboard/write') {
+        const { text } = await readBody(req, 512 * 1024);
+        return send(200, await clipboard.write(text));
+      }
       if (req.method === 'GET' && req.url === '/api/apps/available') return send(200, { applications: appSettings.available() });
       if (req.method === 'POST' && req.url === '/api/apps') {
         const { path: selectedPath, revision } = await readBody(req, 8192);

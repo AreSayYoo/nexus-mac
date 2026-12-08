@@ -16,6 +16,7 @@ let activeWorkspace = '', workspaceDirty = false, editorBusy = false;
 let siteSettings = null, activeSite = '', siteTabId = '', siteDirty = false, siteLoading = false;
 let diaPins = [];
 let appConfiguration = null, appLoading = false;
+const macTools = createMacTools({ api, ready: () => authenticated && macConnected, copyText });
 function renderConnection() {
   const { status, lastSeen } = connectionState;
   const labels = { connecting: 'Connecting to your Mac…', connected: 'Mac connected',
@@ -47,11 +48,13 @@ function setControls() {
   setEditorControls();
   setSiteControls();
   setAppControls();
+  macTools.setControls();
 }
 function needPairing() {
   authenticated = false;
   sessionReady = false;
   macConnected = false;
+  macTools.reset();
   connectionState = { ...connectionState, status: 'pairing' };
   renderConnection();
   $('pair-panel').hidden = false;
@@ -617,7 +620,8 @@ const monitor = createConnectionMonitor({
     if (!macConnected) {
       for (const id of ['cpu', 'ram', 'disk']) $(id).textContent = '--';
       document.querySelector('.stats').dataset.stale = 'true';
-    } else if (!wasConnected) { void stats(); }
+      macTools.disconnected();
+    } else if (!wasConnected) { void stats(); void macTools.connected(); }
   },
 });
 $('retry-connection').onclick = () => monitor.check();

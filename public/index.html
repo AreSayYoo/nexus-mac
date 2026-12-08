@@ -11,6 +11,7 @@
   <link rel="manifest" href="/manifest.webmanifest">
   <link rel="stylesheet" href="/styles.css">
   <script src="/connection.js" defer></script>
+  <script src="/tools.js" defer></script>
   <script src="/app.js" defer></script>
 </head>
 <body>
@@ -45,6 +46,19 @@
   </section>
   <div class="layout">
     <div>
+      <section>
+        <h2>Mac Shortcuts</h2><p class="muted site-intro">Your routines, one tap away.</p>
+        <div class="buttons" id="shortcut-buttons"></div>
+        <p id="shortcut-empty" class="muted">Add a routine from Shortcuts on your Mac to get started.</p>
+        <div class="site-toolbar"><button id="manage-shortcuts" type="button" class="quiet">Manage Shortcuts</button><button id="open-shortcuts" type="button" class="quiet">Open Shortcuts on Mac</button></div>
+        <p id="shortcut-run-status" role="status" aria-live="polite"></p>
+        <div id="shortcut-editor" hidden>
+          <form id="shortcut-form"><label for="mac-shortcut">Shortcut on your Mac</label><select id="mac-shortcut"></select><button id="add-shortcut" type="submit">Add button</button></form>
+          <p id="shortcut-editor-status" role="status" aria-live="polite"></p><div id="saved-shortcuts"></div>
+          <div class="editor-actions"><button id="reload-shortcuts" type="button" class="quiet">Reload Shortcuts list</button><button id="close-shortcut-editor" type="button" class="quiet">Close</button></div>
+          <small>Run each routine once in Shortcuts on your Mac to answer any permission prompts. Removing a button leaves the routine installed.</small>
+        </div>
+      </section>
       <section>
         <h2>Workspace profiles</h2><div class="buttons" id="profiles"></div>
         <button id="edit-workspaces" type="button" class="quiet" hidden>Edit workspaces</button>
@@ -98,6 +112,14 @@
       <button id="forget-device" class="quiet" type="button" hidden>Forget this Mac on this device</button>
     </div>
     <div>
+      <section>
+        <h2>Clipboard bridge</h2><p class="muted site-intro">Move plain text between this device and your Mac.</p>
+        <label for="clipboard-text">Text to transfer</label><textarea id="clipboard-text" spellcheck="false" autocomplete="off" placeholder="Paste text here to send it to your Mac…"></textarea>
+        <div class="editor-actions"><button id="clipboard-send" type="button">Send to Mac</button><button id="clipboard-get" type="button" class="quiet">Get text from Mac</button></div>
+        <div class="editor-actions"><button id="clipboard-copy" type="button" class="quiet">Copy on this device</button><button id="clipboard-clear" type="button" class="quiet">Clear text</button></div>
+        <p id="clipboard-status" role="status" aria-live="polite"></p>
+        <small>Paste here using your device’s Paste menu. Transfers happen only when you tap a button. Text is not saved by NEXUS. Use for non-sensitive text on your home Wi-Fi.</small>
+      </section>
       <section><h2>Scratchpad</h2><label class="sr-only" for="notes">Your notes</label><textarea id="notes" placeholder="Quick notes, ideas, reminders..."></textarea><small>Saved on this device, in this browser.</small></section>
       <section><h2>Snippet vault</h2><label class="sr-only" for="name">Snippet name</label><input id="name" placeholder="Snippet name"><label class="sr-only" for="code">Snippet text</label><textarea id="code" placeholder="SQL, commands, reusable text..."></textarea><button id="save" type="button">Save snippet</button><div id="snippets"></div></section>
     </div>

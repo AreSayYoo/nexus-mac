@@ -43,5 +43,7 @@ select:focus-visible{outline:2px solid #78d9ed;outline-offset:3px}
 #site-editor{border-top:1px solid #34465c;margin-top:16px;padding-top:20px}.pin-picker{margin:12px 0;border:1px solid #34465c;border-radius:10px;padding:12px}.pin-picker label{display:block;margin-top:12px}.pin-picker small{display:block}#site-message{min-height:24px;color:#78d9ed}#delete-site{color:#f2abab}
 
 #server-mode{display:block;font-size:12px;margin-top:6px}
+#shortcut-editor{border-top:1px solid #34465c;margin-top:16px;padding-top:20px}#saved-shortcuts article{display:flex;align-items:center;gap:10px;padding:8px 0;border-bottom:1px solid #26364a}#saved-shortcuts article span{flex:1;overflow-wrap:anywhere}
+#shortcut-run-status,#shortcut-editor-status,#clipboard-status{color:#78d9ed;min-height:24px;font-size:14px}#shortcut-buttons button{overflow-wrap:anywhere}#clipboard-text{min-height:125px}
 
 #manage-apps{margin-top:12px}#app-editor{border-top:1px solid #34465c;margin-top:16px;padding-top:20px}#app-message{min-height:24px;color:#78d9ed}#app-shortcuts article{display:flex;align-items:center;gap:8px;padding:8px 0;border-bottom:1px solid #26364a}#app-shortcuts article span{flex:1}#app-shortcuts{margin-bottom:12px}

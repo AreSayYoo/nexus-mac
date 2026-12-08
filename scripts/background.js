@@ -6,10 +6,10 @@ const { execFile } = require('node:child_process');
 
 const LABEL = 'com.nexus.mac';
 const RUNTIME_FILES = [
-  'server.js', 'sites.js', 'apps.js', 'package.json', 'scripts/background.js', 'scripts/dia.js', 'scripts/focus.applescript',
-  'public/index.html', 'public/app.js', 'public/connection.js', 'public/styles.css', 'public/icon.svg', 'public/manifest.webmanifest',
+  'server.js', 'sites.js', 'apps.js', 'shortcuts.js', 'clipboard.js', 'package.json', 'scripts/background.js', 'scripts/dia.js', 'scripts/focus.applescript', 'scripts/clipboard.js',
+  'public/index.html', 'public/app.js', 'public/connection.js', 'public/tools.js', 'public/styles.css', 'public/icon.svg', 'public/manifest.webmanifest',
 ];
-const PRIVATE_FILES = ['pairing-key', 'workspaces.json', 'sites.json', 'apps.json'];
+const PRIVATE_FILES = ['pairing-key', 'workspaces.json', 'sites.json', 'apps.json', 'shortcuts.json'];
 function pathsFor(home = os.homedir()) {
   const support = path.join(home, 'Library', 'Application Support', 'NEXUS');
   return { support, app: path.join(support, 'app'), data: path.join(support, 'data'), manifest: path.join(support, 'installation.json'),
@@ -160,7 +160,7 @@ function createManager(options = {}) {
     const previous=path.join(paths.support,'app-previous');
     try {
       copyRuntime(source,candidate);
-      for(const relative of ['server.js','sites.js','apps.js','scripts/background.js','scripts/dia.js','public/app.js','public/connection.js']) {
+      for(const relative of ['server.js','sites.js','apps.js','shortcuts.js','clipboard.js','scripts/background.js','scripts/dia.js','scripts/clipboard.js','public/app.js','public/connection.js','public/tools.js']) {
         const check=await run(nodePath,['--check',path.join(candidate,relative)]);
         if(check.code)throw Error(`Cannot install: ${relative} has a JavaScript syntax error. The current server was left running.`);
       }

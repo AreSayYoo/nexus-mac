@@ -4,6 +4,8 @@ const fs = require('node:fs');
 const os = require('node:os');
 const path = require('node:path');
 const { createNexus, isPrivateAddress, validateWorkspaceApps } = require('../server');
+const { createShortcutController } = require('../shortcuts');
+const { createClipboardController } = require('../clipboard');
 
 const system = {
   networkInterfaces: () => ({ en0: [{ family: 'IPv4', internal: false, address: '192.168.1.20' }] }),
@@ -397,4 +399,70 @@ test('app updates cannot add arbitrary paths or overwrite another device changes
   assert.equal((await app.request('/api/apps',{...local,body:{path:'/Applications/Preview.app',revision:0}})).status,200);
   assert.equal((await app.request('/api/apps/remove',{...local,body:{name:'Preview',revision:0}})).status,409);
   assert.equal(app.calls.length,0);
+});
+
+test('Shortcuts and clipboard endpoints require pairing and reject cross-site requests before touching the Mac', async t => {
+  let calls = 0;
+  const app = fixture(t, true, {
+    shortcuts: { available: async () => { calls++; return []; }, snapshot: () => { calls++; return null; }, start: () => { calls++; } },
+    clipboard: { read: async () => { calls++; return { text: 'PRIVATE' }; }, write: async () => { calls++; return { ok: true }; } },
+  });
+  for (const url of ['/api/shortcuts', '/api/shortcuts/available', '/api/shortcuts/run']) assert.equal((await app.request(url)).status, 401);
+  for (const url of ['/api/shortcuts', '/api/shortcuts/remove', '/api/shortcuts/run', '/api/shortcuts/open', '/api/clipboard/read', '/api/clipboard/write']) {
+    assert.equal((await app.request(url, { body: {} })).status, 401);
+    assert.equal((await app.request(url, { token: app.key(), headers: { origin: 'http://evil.example' }, body: {} })).status, 403);
+  }
+  assert.equal(calls, 0);
+  assert.equal((await app.request('/api/clipboard/read', local)).status, 404);
+  assert.equal((await app.request('/api/session', local)).status, 200);
+  assert.equal(calls, 0);
+});
+
+test('paired Shortcuts buttons are selected from inventory and long runs leave connection checks responsive', async t => {
+  const id = 'aaaaaaaa-1111-2222-3333-444444444444';
+  const calls = []; let complete;
+  const shortcuts = createShortcutController({ execute: async args => {
+    calls.push(args);
+    if (args[0] === 'list') return `Focus (${id})\n`;
+    return new Promise(resolve => { complete = resolve; });
+  } });
+  const app = fixture(t, true, { shortcuts });
+  assert.equal((await app.request('/api/shortcuts', { ...local, body: { id: '--help', revision: 0 } })).status, 400);
+  assert.equal((await app.request('/api/shortcuts/run', { ...local, body: { id } })).status, 400);
+  const added = await app.request('/api/shortcuts', { token: app.key(), body: { id, name: 'Untrusted name', revision: 0 } });
+  assert.equal(added.status, 200);
+  assert.equal(added.json().shortcuts[0].name, 'Focus');
+  assert.equal((await app.request('/api/shortcuts', { ...local, body: { id, revision: 0 } })).status, 409);
+  const started = await app.request('/api/shortcuts/run', { token: app.key(), body: { id } });
+  assert.equal(started.status, 202);
+  assert.equal(started.json().run.state, 'running');
+  assert.equal((await app.request('/api/session', local)).status, 200);
+  assert.equal((await app.request('/api/shortcuts/run', { ...local, body: { id } })).status, 409);
+  assert.deepEqual(calls.at(-1), ['run', id]);
+  complete('PRIVATE OUTPUT'); await new Promise(resolve => setImmediate(resolve));
+  const finished = await app.request('/api/shortcuts/run', { token: app.key() });
+  assert.equal(finished.json().run.state, 'completed');
+  assert(!finished.body.includes('PRIVATE OUTPUT'));
+  assert.equal((await app.request('/api/shortcuts/remove', { ...local, body: { id, revision: 1 } })).status, 200);
+  assert.equal((await app.request('/api/shortcuts/run', { ...local, body: { id } })).status, 400);
+});
+
+test('clipboard is transferred only on explicit POST, is never persisted, and enforces the byte limit', async t => {
+  let clipboard = 'Mac text 👋', reads = 0, writes = 0;
+  const controller = createClipboardController(async (operation, text) => {
+    if (operation === 'read') { reads++; return { text: clipboard }; }
+    writes++; clipboard = text; return { ok: true };
+  });
+  const app = fixture(t, true, { clipboard: controller });
+  await app.request('/api/session', local); await app.request('/api/catalog', local);
+  assert.equal(reads, 0); assert.equal(writes, 0);
+  const received = await app.request('/api/clipboard/read', { token: app.key(), body: {} });
+  assert.equal(received.json().text, clipboard);
+  assert.equal(received.headers['cache-control'], 'no-store');
+  const text = 'iPad text\nUnicode 🔁\n`quoted`; $(not a command)';
+  assert.equal((await app.request('/api/clipboard/write', { token: app.key(), body: { text } })).status, 200);
+  assert.equal(clipboard, text);
+  assert.equal((await app.request('/api/clipboard/write', { ...local, body: { text: '😀'.repeat(16385) } })).status, 413);
+  assert.equal(writes, 1); assert.equal(reads, 1);
+  assert.equal(fs.readdirSync(app.directory).some(name => /clipboard/i.test(name)), false);
 });

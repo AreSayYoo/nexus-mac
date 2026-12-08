@@ -4,7 +4,27 @@ A Mac Mini companion panel you can use directly from an iPad over your home Wi-F
 
 **The Mac hosts NEXUS. The iPad is the controller.** Buttons on the iPad execute predefined commands on the Mac. The Mac must stay awake, logged in, and running NEXUS. No cloud hosting, npm dependencies, or Sidecar connection is needed for home Wi-Fi mode.
 
-Requires macOS and Node.js 18 or newer. Use a currently supported Node.js LTS release.
+Requires macOS and Node.js 18 or newer. Use a currently supported Node.js LTS release. The Shortcuts launcher requires macOS Monterey or newer and the built-in Shortcuts app.
+
+## Mac Shortcuts
+
+Create your routines in Apple’s Shortcuts app on the Mac. In NEXUS, select **Manage Shortcuts**, choose a routine from the Mac’s list, and select **Add button**. Add as many different routines as you need (up to 100), or remove buttons without deleting the original shortcuts. The picker reads names and identifiers only. Buttons are saved privately as `shortcuts.json` in the active settings folder and are shared by your paired devices. Use **Reload Shortcuts list** after adding or editing routines on the Mac.
+
+Tap a saved button to run it **on the Mac**. NEXUS shows running/completed/failed feedback and permits one shortcut run at a time across paired devices. Other NEXUS controls remain available during a run. Commands use the shortcut’s unique identifier, so renaming a routine does not accidentally run another routine with its old name. Removing a routine in Apple Shortcuts makes its NEXUS button stop working until you remove or replace that button.
+
+Run each routine in Shortcuts on the Mac once to answer any permission prompts. Routines that need a menu choice, dialog, login, or another interactive step may still require attention on the Mac. Only add routines you want your paired devices to be able to run. NEXUS does not collect shortcut outputs, does not run a shortcut automatically on reconnect, and stops waiting after 30 minutes. If a run’s status is unknown, check the Mac before starting it again. Run monitoring is held in memory and resets if NEXUS restarts.
+
+For a first routine, create **NEXUS Test** in Shortcuts with a **Show Notification** action containing “NEXUS is connected.” Run it once on the Mac, then add its button in NEXUS. You can build a focus timer or another routine after that. Apple documents the command-line runner used by this integration in its [Shortcuts guide](https://support.apple.com/guide/shortcuts-mac/run-shortcuts-from-the-command-line-apd455c82f02/mac).
+
+## Clipboard bridge
+
+- **This device → Mac:** Paste or type into **Text to transfer**, then tap **Send to Mac**. The text replaces the Mac’s clipboard; paste it in any Mac app.
+- **Mac → this device:** Copy plain text on the Mac, tap **Get text from Mac**, then tap **Copy on this device**. You can also select and copy the received text manually.
+- **Clear text** clears only the panel. It leaves the Mac clipboard unchanged.
+
+Transfers are manual and support up to 64 KB of UTF-8 plain text, including line breaks and Unicode. Images, files, and rich formatting are not transferred. The panel never reads either clipboard in the background. Text is not written to NEXUS settings, browser storage, logs, or GitHub; reloading the page or forgetting the pairing clears the panel. The operating system and any clipboard-history software may retain their own copies.
+
+On home-network HTTP, use the iPad’s normal **Paste** menu to put text into the box. Modern browsers restrict programmatic clipboard access to secure contexts, so NEXUS provides an explicit Copy button and manual selection fallback rather than automatic clipboard syncing. See [MDN’s clipboard requirements](https://developer.mozilla.org/en-US/docs/Web/API/Clipboard_API). Clipboard transfers use your existing paired home-Wi-Fi connection; use them for non-sensitive text on that trusted network.
 
 ## Connection status
 
