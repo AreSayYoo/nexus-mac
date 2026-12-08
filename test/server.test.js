@@ -56,7 +56,7 @@ test('anonymous iPad can load UI, but cannot read stats, catalog, or trigger com
     assert.equal(r.headers['cache-control'], 'no-store');
     assert.equal(r.headers['x-frame-options'], 'DENY');
   }
-  assert.deepEqual((await app.request('/api/session')).json(), { authenticated: false, local: false, lan: true });
+  assert.deepEqual((await app.request('/api/session')).json(), { authenticated: false, local: false, lan: true, background: false });
   for (const url of ['/api/stats', '/api/catalog']) assert.equal((await app.request(url)).status, 401);
   assert.equal((await app.request('/api/action', { body: { action: 'Dia' } })).status, 401);
   assert.equal(app.calls.length, 0);
@@ -87,11 +87,11 @@ test('valid pairing authorizes iPad controls and stats; wrong keys do not', asyn
 test('all launcher, workspace, and media actions stay predefined', async t => {
   const app = fixture(t);
   const catalog = (await app.request('/api/catalog', local)).json();
-  assert.deepEqual(catalog.apps, ['Jump Desktop', 'Dia', 'Terminal', 'Finder', 'VS Code', 'GitKraken', 'Music']);
+  assert.deepEqual(catalog.apps, ['Jump Desktop', 'Dia', 'Terminal', 'Finder', 'VS Code', 'GitKraken', 'Music', 'ChatGPT', 'Grok Bot']);
   for (const name of catalog.apps) {
     app.calls.length = 0;
     assert.equal((await app.request('/api/action', { ...local, body: { action: name } })).status, 200);
-    assert.deepEqual(app.calls, [['open', ['-a', name === 'VS Code' ? 'Visual Studio Code' : name]]]);
+    assert.deepEqual(app.calls, [['open', ['-a', name === 'VS Code' ? 'Visual Studio Code' : name === 'ChatGPT' ? '/Applications/ChatGPT.app' : name === 'Grok Bot' ? '/Applications/Grok Bot.app' : name]]]);
   }
   for (const [action, names] of Object.entries({
     'Work workspace': ['Jump Desktop', 'Dia'],
@@ -337,4 +337,53 @@ test('stale site updates and deletes cannot overwrite another device changes', a
   assert.equal((await app.request('/api/sites', { ...local, body })).status, 200);
   assert.equal((await app.request('/api/sites', { ...local, body })).status, 409);
   assert.equal((await app.request('/api/sites/delete', { ...local, body: { id: 'slack', revision: 0 } })).status, 409);
+});
+
+
+test('background status identifies the managed process only to local Mac clients', async t => {
+  const app=fixture(t,true,{background:true});
+  assert.equal((await app.request('/api/session',local)).json().background,true);
+  const health=await app.request('/api/health',local);
+  assert.equal(health.status,200);
+  assert.equal(health.json().name,'nexus-mac');
+  assert.equal(health.json().pid,process.pid);
+  assert.equal(health.json().background,true);
+  assert.equal((await app.request('/api/health',{token:app.key()})).status,403);
+});
+test('Wi-Fi addresses become usable after login even if the network was initially unavailable', async t => {
+  let interfaces={};
+  const app=fixture(t,true,{system:{...system,networkInterfaces:()=>interfaces}});
+  assert.equal((await app.request('/')).status,403);
+  interfaces=system.networkInterfaces();
+  assert.equal((await app.request('/')).status,200);
+  const pairing=(await app.request('/api/pairing',local)).json();
+  assert(pairing.urls.includes('http://192.168.1.20:3000'));
+});
+
+
+test('paired users can add installed apps and hide shortcuts without deleting workspace references', async t => {
+  const app=fixture(t,true,{appInventory:()=>[{name:'Preview',path:'/Applications/Preview.app'}]});
+  assert.equal((await app.request('/api/apps')).status,401);
+  assert.equal((await app.request('/api/apps/available')).status,401);
+  const added=await app.request('/api/apps',{...local,body:{path:'/Applications/Preview.app',revision:0}});
+  assert.equal(added.status,200);
+  assert((await app.request('/api/catalog',local)).json().launcherApps.includes('Preview'));
+  app.calls.length=0;
+  assert.equal((await app.request('/api/action',{...local,body:{action:'Preview'}})).status,200);
+  assert.deepEqual(app.calls,[['open',['-a','/Applications/Preview.app']]]);
+  assert.equal((await app.request('/api/workspaces',{...local,body:{name:'Work workspace',apps:['Preview'],revision:0}})).status,200);
+  assert.equal((await app.request('/api/apps/remove',{...local,body:{name:'Preview',revision:1}})).status,200);
+  const catalog=(await app.request('/api/catalog',local)).json();
+  assert(!catalog.launcherApps.includes('Preview'));assert(catalog.apps.includes('Preview'));
+  app.calls.length=0;
+  assert.equal((await app.request('/api/action',{...local,body:{action:'Work workspace'}})).status,200);
+  assert.deepEqual(app.calls,[['open',['-a','/Applications/Preview.app']]]);
+});
+test('app updates cannot add arbitrary paths or overwrite another device changes', async t => {
+  const app=fixture(t,true,{appInventory:()=>[{name:'Preview',path:'/Applications/Preview.app'}]});
+  for(const candidate of ['/bin/sh','/tmp/Untrusted.app','/Applications/Unknown.app'])assert.equal((await app.request('/api/apps',{...local,body:{path:candidate,revision:0}})).status,400);
+  assert.equal((await app.request('/api/apps',{body:{path:'/Applications/Preview.app',revision:0}})).status,401);
+  assert.equal((await app.request('/api/apps',{...local,body:{path:'/Applications/Preview.app',revision:0}})).status,200);
+  assert.equal((await app.request('/api/apps/remove',{...local,body:{name:'Preview',revision:0}})).status,409);
+  assert.equal(app.calls.length,0);
 });

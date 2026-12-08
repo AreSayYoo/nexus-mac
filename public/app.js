@@ -13,6 +13,7 @@ let workspaceSettings = null, availableApps = [], draftApps = [];
 let activeWorkspace = '', workspaceDirty = false, editorBusy = false;
 let siteSettings = null, activeSite = '', siteTabId = '', siteDirty = false, siteLoading = false;
 let diaPins = [];
+let appConfiguration = null, appLoading = false;
 function connection(text, online = false) {
   $('connection').textContent = text;
   $('connection').classList.toggle('online', online);
@@ -21,6 +22,7 @@ function setControls() {
   for (const button of document.querySelectorAll('[data-action]')) button.disabled = !authenticated || busy;
   setEditorControls();
   setSiteControls();
+  setAppControls();
 }
 function needPairing() {
   authenticated = false;
@@ -35,6 +37,7 @@ function needPairing() {
   $('site-editor').hidden = true;
   $('edit-sites').hidden = true; $('add-site').hidden = true;
   $('sites').replaceChildren();
+  $('manage-apps').hidden = true; $('app-editor').hidden = true; appConfiguration = null;
   for (const id of ['cpu', 'ram', 'disk']) $(id).textContent = '--';
   connection('Pair this device to connect');
   setControls();
@@ -115,6 +118,8 @@ async function connect() {
   const session = await api('/api/session');
   if (generation !== requestNumber) return;
   local = session.local;
+  $('server-mode').hidden = !session.background;
+  $('server-mode').textContent = session.background ? 'Starts automatically at Mac login' : '';
   if (!session.authenticated) { needPairing(); $('status').textContent = 'Enter your Mac’s pairing key to enable controls.'; return; }
   authenticated = true;
   $('pair-panel').hidden = true;
@@ -126,7 +131,7 @@ async function connect() {
   $('edit-workspaces').hidden = false;
   for (const id of ['profiles', 'apps', 'media']) {
     $(id).replaceChildren();
-    for (const name of catalog[id]) {
+    for (const name of (id === 'apps' ? catalog.launcherApps || catalog.apps : catalog[id])) {
       const button = document.createElement('button');
       button.type = 'button';
       button.textContent = name;
@@ -136,7 +141,7 @@ async function connect() {
     }
   }
   await refreshSites();
-  $('edit-sites').hidden = false; $('add-site').hidden = false;
+  $('edit-sites').hidden = false; $('add-site').hidden = false; $('manage-apps').hidden = false;
   setControls();
   connection(local ? (session.lan ? 'Home Wi-Fi mode · Mac connected' : 'This Mac only · connected') : 'Connected to your Mac', true);
   $('status').textContent = 'Ready';
@@ -433,6 +438,74 @@ $('delete-site').onclick = async () => {
     $('site-message').textContent = 'Shortcut removed from NEXUS. Its Dia tab is unchanged.';
   } catch (error) { $('site-message').textContent = error.message; }
   finally { siteLoading = false; setSiteControls(); }
+};
+
+function setAppControls() {
+  const disabled = !authenticated || busy || appLoading;
+  $('manage-apps').disabled = disabled;
+  for (const control of $('app-editor').querySelectorAll('button, select')) control.disabled = disabled;
+  $('add-app-shortcut').disabled = disabled || !$('installed-app').value;
+}
+async function refreshAppButtons() {
+  const catalog = await api('/api/catalog');
+  availableApps = catalog.apps;
+  $('apps').replaceChildren();
+  for (const name of catalog.launcherApps || catalog.apps) {
+    const button = document.createElement('button');button.type = 'button';button.textContent = name;
+    button.dataset.action = name;button.onclick = () => action(name);$('apps').append(button);
+  }
+  if (!($('apps').children.length)) $('apps').textContent = 'Add an installed app to get started.';
+  setControls();
+}
+function renderAppShortcuts() {
+  $('app-shortcuts').replaceChildren();
+  for (const app of appConfiguration.apps.filter(app => app.visible)) {
+    const row = document.createElement('article'), label = document.createElement('span'), remove = document.createElement('button');
+    label.textContent = app.name;remove.type = 'button';remove.textContent = 'Remove';remove.setAttribute('aria-label', `Remove ${app.name} shortcut`);
+    remove.onclick = async () => {
+      if (!authenticated || appLoading || busy) return;
+      appLoading = true;setAppControls();
+      try {
+        const saved = await api('/api/apps/remove', { name: app.name, revision: appConfiguration.revision });
+        if (!authenticated) return;
+        appConfiguration = saved;renderAppShortcuts();await refreshAppButtons();
+        $('app-message').textContent = `Removed the ${app.name} shortcut. The app is still installed.`;
+      } catch (error) { $('app-message').textContent = error.message; }
+      finally { appLoading = false;setAppControls(); }
+    };
+    row.append(label, remove);$('app-shortcuts').append(row);
+  }
+  setAppControls();
+}
+async function loadAppEditor() {
+  if (!authenticated || appLoading || busy) return;
+  appLoading = true;$('app-editor').hidden = false;setAppControls();$('app-message').textContent = 'Loading installed apps from your Mac…';
+  try {
+    const [saved, inventory] = await Promise.all([api('/api/apps'), api('/api/apps/available')]);
+    if (!authenticated) return;
+    appConfiguration = saved;$('installed-app').replaceChildren();
+    const empty = document.createElement('option');empty.value = '';empty.textContent = 'Choose an installed Mac app';$('installed-app').append(empty);
+    for (const app of inventory.applications) {
+      const option = document.createElement('option');option.value = app.path;option.textContent = app.name;$('installed-app').append(option);
+    }
+    renderAppShortcuts();$('app-message').textContent = 'Choose an app to add, or remove a launcher shortcut below.';
+  } catch (error) { $('app-message').textContent = error.message; }
+  finally { appLoading = false;setAppControls(); }
+}
+$('manage-apps').onclick = loadAppEditor;
+$('reload-apps').onclick = loadAppEditor;
+$('close-app-editor').onclick = () => { $('app-editor').hidden = true;$('manage-apps').focus(); };
+$('installed-app').onchange = setAppControls;
+$('add-app-form').onsubmit = async event => {
+  event.preventDefault();
+  if (!authenticated || appLoading || busy || !appConfiguration || !$('installed-app').value) return;
+  appLoading = true;setAppControls();
+  try {
+    const saved = await api('/api/apps', { path: $('installed-app').value, revision: appConfiguration.revision });
+    if (!authenticated) return;
+    appConfiguration = saved;renderAppShortcuts();await refreshAppButtons();$('app-message').textContent = 'App shortcut saved on your Mac.';
+  } catch (error) { $('app-message').textContent = error.message; }
+  finally { appLoading = false;setAppControls(); }
 };
 
 async function pair(key) {

@@ -6,6 +6,40 @@ A Mac Mini companion panel you can use directly from an iPad over your home Wi-F
 
 Requires macOS and Node.js 18 or newer. Use a currently supported Node.js LTS release.
 
+## Start automatically at Mac login
+
+From the Desktop project folder, run this once:
+
+```sh
+npm run background:install
+```
+
+Or double-click **Enable NEXUS at Login.command** inside the project folder. The installer copies the app into your user Library, registers a macOS login service, and starts NEXUS in home Wi-Fi mode. No administrator password is required. It can replace a manually started server only after verifying that the process is Node running from this same project folder; it refuses to stop unrelated apps on port 3000.
+
+After setup, close Terminal if you like. NEXUS starts whenever you log into the Mac and restarts if the background process exits. The page displays **Starts automatically at Mac login** when served by that background process. The Mac still needs to remain awake and logged in; automatic startup does not wake it or provide access before login.
+
+| Action | Command | Finder alternative |
+| --- | --- | --- |
+| Enable startup / update the installed code | `npm run background:install` | Enable NEXUS at Login.command |
+| Check whether it is running | `npm run background:status` | NEXUS Status.command |
+| Start it now | `npm run background:start` | Start NEXUS.command |
+| Stop it for this login | `npm run background:stop` | Stop NEXUS.command |
+| Restart it | `npm run background:restart` | Stop, then Start |
+| Turn off automatic startup | `npm run background:disable` | Disable NEXUS at Login.command |
+| Read recent diagnostic logs | `npm run background:logs` | — |
+
+Stopping it leaves the login service enabled for your next login. Disabling automatic startup stops it and removes its login registration, while preserving all saved settings and pairing keys. To run manually for development, stop the background service first; both modes use port 3000.
+
+### Settings and source updates
+
+The Desktop folder remains your source checkout. The running background app is a separate installed copy, so after changing source files or pulling from GitHub, run **`npm run background:install` again** (or double-click its Finder alternative) to update and restart it. A plain restart uses the already installed code.
+
+The installed app is in `~/Library/Application Support/NEXUS/app`. During the first installation, existing pairing keys, websites, app shortcuts, and workspace settings are copied privately from the project's `.nexus` folder to `~/Library/Application Support/NEXUS/data`. Existing shared settings are not overwritten. After migration, both manual and background launches use this shared data folder, so an iPad should keep its existing pairing. The original project data is retained as a backup. Browser notes/snippets stay in their original browser storage.
+
+The generated login registration is `~/Library/LaunchAgents/com.nexus.mac.plist`; diagnostic logs are in `~/Library/Logs/NEXUS`. These user-specific files and settings are outside the GitHub source checkout. If you manage Node with a version-specific installation and later remove that Node version, reinstall the background service using your current Node.
+
+If automatic startup is blocked, check **System Settings → General → Login Items & Extensions** for Node/NEXUS. If app or tab controls need permission after the first background start, check **Privacy & Security → Automation** for the background Node process. Keep the system firewall enabled; use its normal incoming-connection permission for Node if prompted. Inspect `background:logs` for startup errors.
+
 ## Connect an iPad over home Wi-Fi
 
 1. Connect the Mac and iPad to the same trusted home network. Ethernet on the Mac works too, provided it is on the same network.
@@ -27,7 +61,7 @@ Requires macOS and Node.js 18 or newer. Use a currently supported Node.js LTS re
 6. Try the **Dia** launcher. Dia should open or come to the front **on the Mac**. Then try a workspace and the media controls.
 7. Optional: add the page to the iPad Home Screen. In Safari, use **Share → Add to Home Screen** (you may need **More/View More** first). Enable **Open as Web App** if offered. You can keep using Dia on your Mac. An added Home Screen app may have separate storage, so paste the pairing key there if prompted. [Apple's instructions](https://support.apple.com/en-ca/guide/ipad/ipad8f1f7a29/ipados).
 
-The terminal prints possible iPad addresses, such as `http://192.168.1.20:3000`. Use the address actually shown on your Mac; this example is not your address. **Do not use `localhost` on the iPad**: that refers to the iPad itself. A `.local` hostname is also shown when available; try the numeric address if name resolution fails.
+In manual mode, the terminal prints possible iPad addresses, such as `http://192.168.1.20:3000`. Use the address actually shown on your Mac; this example is not your address. **Do not use `localhost` on the iPad**: that refers to the iPad itself. A `.local` hostname is also shown when available; try the numeric address if name resolution fails.
 
 The iPad remembers its pairing key in that browser. Keep using the same address and browser. If the Mac's IP address changes, restart NEXUS and use the updated link, or reserve its IP address in your router. The `.local` hostname can avoid IP changes on networks that support local name discovery.
 
@@ -35,7 +69,7 @@ The iPad remembers its pairing key in that browser. Keep using the same address 
 
 - A device must have the pairing key before it can read Mac statistics or execute commands.
 - Pairing details and **Disconnect all paired devices** are available only through `http://localhost:3000` on the Mac. Resetting the key immediately invalidates every old pairing link and saved key.
-- The private key is stored locally in `.nexus/pairing-key`, with restricted file permissions. The entire `.nexus/` folder is excluded from Git. Never upload it or share pairing links publicly.
+- The private key is stored in the active data folder (`.nexus/pairing-key` before background installation, or the shared user-Library data folder afterward), with restricted file permissions. The entire `.nexus/` folder is excluded from Git. Never upload it or share pairing links publicly.
 - Home Wi-Fi mode uses **HTTP, without transport encryption**. Only use it on a trusted home network. Anyone able to inspect that traffic could obtain the key. Do not forward router port 3000 or place this service behind a public tunnel. This version does not provide remote-away access.
 - Network mode accepts private IPv4 source addresses and known Mac hostnames/addresses. It is not a substitute for router/firewall protection. Router proxies and NAT can hide a connection's original source address.
 - Failed pairing attempts are throttled. App commands are predefined; this app does not offer a general shell or remote desktop.
@@ -43,7 +77,7 @@ The iPad remembers its pairing key in that browser. Keep using the same address 
 
 ### If the iPad cannot connect
 
-- Keep Terminal running. Closing it stops NEXUS. Wake the Mac and sign in; this version does not wake a sleeping Mac or run before login.
+- For manual mode, keep Terminal running; closing it stops NEXUS. An installed background service runs independently of Terminal. Wake the Mac and sign in; this version does not wake a sleeping Mac or run before login.
 - Confirm you used `npm run start:lan`, rather than `npm start`. Default mode accepts only local connections.
 - If macOS Firewall asks, allow incoming connections for Node. Check **System Settings → Network → Firewall → Options** if it was blocked. Do not disable the firewall.
 - Avoid guest Wi-Fi or networks with client/device isolation. Both devices must be able to reach each other. A VPN can also block access to local devices.
@@ -63,7 +97,7 @@ Run the second command in another Terminal tab. Default mode listens only on `12
 
 ## Launchers and workspaces
 
-The launcher includes Jump Desktop, Dia, Terminal, Finder, VS Code, GitKraken, and Music.
+The launcher starts with Jump Desktop, Dia, Terminal, Finder, VS Code, GitKraken, Music, ChatGPT, and Grok Bot. You can change its buttons with **Manage apps**.
 
 | Workspace | Apps opened, in order |
 | --- | --- |
@@ -80,7 +114,7 @@ Workspaces launch apps; they do not arrange windows or open a particular reposit
 4. Use the up/down arrows to change the order, then select **Save workspace**.
 5. Launch the workspace using its regular button. Launches always use the last saved choices.
 
-Settings are saved on the Mac in `.nexus/workspaces.json` and survive a NEXUS restart. Both server modes use the same settings. This local file is excluded from GitHub alongside the pairing key; copy it privately if you want to back up your personal selections. Other paired devices use the saved choices when they launch a workspace. Use **Reload saved choices** to refresh an open editor.
+Settings are saved on the Mac in the active data folder’s `workspaces.json` and survive a NEXUS restart. Both server modes use the same settings. This local file is excluded from GitHub alongside the pairing key; copy it privately if you want to back up your personal selections. Other paired devices use the saved choices when they launch a workspace. Use **Reload saved choices** to refresh an open editor.
 
 If another device saved changes while your editor was open, NEXUS asks you to reload instead of overwriting them. NEXUS asks before discarding unsaved choices when changing profiles or closing the editor. Your browser may also warn before leaving the page when supported. Empty selections, duplicate apps, unknown apps, and new workspace names are rejected by the server. This version edits the two existing profiles.
 
@@ -95,8 +129,18 @@ If the settings file is corrupt, NEXUS stops at startup with an explanation. Wit
 | Terminal | `Terminal` / `Terminal.app` |
 | Finder | `Finder` / `Finder.app` |
 | Music | `Music` / `Music.app` |
+| ChatGPT | `/Applications/ChatGPT.app` |
+| Grok Bot | `/Applications/Grok Bot.app` |
 
 If macOS cannot find an app, check its name in Applications and move it there from its installer disk image. The browser is [Dia by The Browser Company](https://www.diabrowser.com/).
+
+## Manage application shortcuts
+
+**ChatGPT** and **Grok Bot** are included with the existing launch buttons. Their buttons target the installed `/Applications/ChatGPT.app` and `/Applications/Grok Bot.app` bundles. If you want ChatGPT Classic instead, choose **ChatGPT (Classic)** in the installed-app list and add it as a separate shortcut.
+
+Select **Manage apps** below the application launcher to add more installed Mac apps, or remove a shortcut. The picker reads apps from Applications, your user Applications folder, and the standard system-app folders. It runs when you open or reload the app editor. Changes are available to your paired iPad and survive a restart.
+
+Removing a shortcut does not uninstall the app. Existing workspace references keep working; an app can be hidden from the launcher while still being used in a saved workspace. To restore a shortcut, select that installed app again and add it. App configuration is saved privately as `apps.json` in the active data folder and is not published to GitHub.
 
 ## Website shortcuts in Dia
 
@@ -122,7 +166,7 @@ Select **+ Add website**, give the button a unique name, then choose a Dia pin o
 
 **Remove website** removes only the NEXUS shortcut; it leaves the Dia pin/tab unchanged. You can remove the starter entries too. Clearing a URL keeps the button as an unconfigured entry.
 
-All shortcut settings are stored on your Mac in `.nexus/sites.json`, survive a restart, and are available to paired devices. This file is ignored by Git, so private work URLs, profile names, and pin identities stay out of the public repository. To back up your personal shortcuts, copy this file privately. GitHub stores the feature's source code, not your configured links. A settings conflict asks you to reload saved links before saving. If this settings file becomes corrupt, restore a valid copy or move it aside with NEXUS stopped; this resets website shortcuts to the initial entries without changing workspace settings or pairing keys.
+All shortcut settings are stored on your Mac in the active data folder’s `sites.json`, survive a restart, and are available to paired devices. This file is ignored by Git, so private work URLs, profile names, and pin identities stay out of the public repository. To back up your personal shortcuts, copy this file privately. GitHub stores the feature's source code, not your configured links. A settings conflict asks you to reload saved links before saving. If this settings file becomes corrupt, restore a valid copy or move it aside with NEXUS stopped; this resets website shortcuts to the initial entries without changing workspace settings or pairing keys.
 
 The native integration uses Dia's installed scripting dictionary via macOS JavaScript for Automation. If it cannot control Dia, check **System Settings → Privacy & Security → Automation** for the process running NEXUS. New tabs, existing-tab focus, and pin discovery depend on that permission. If switching feels slow, reload NEXUS and check for macOS permission prompts. A browser page may still take time to render after its tab has been selected. [Dia's AppleScript support](https://www.diabrowser.com/changelog/mac/1-7-0).
 

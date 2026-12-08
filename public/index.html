@@ -15,7 +15,7 @@
 <body>
 <main>
   <header>
-    <div><h1>NEXUS</h1><small>YOUR MAC. WITHIN REACH.</small><p class="connection" id="connection" role="status">Connecting to your Mac…</p></div>
+    <div><h1>NEXUS</h1><small>YOUR MAC. WITHIN REACH.</small><p class="connection" id="connection" role="status">Connecting to your Mac…</p><small id="server-mode" hidden></small></div>
     <div><div id="clock"></div><small id="date"></small></div>
   </header>
   <section id="pair-panel" hidden>
@@ -79,7 +79,16 @@
           <small>Saved on your Mac and available to your paired devices.</small>
         </div>
       </section>
-      <section><h2>Application launcher</h2><div class="buttons" id="apps"></div></section>
+      <section><h2>Application launcher</h2><div class="buttons" id="apps"></div>
+        <button id="manage-apps" type="button" class="quiet" hidden>Manage apps</button>
+        <div id="app-editor" hidden>
+          <form id="add-app-form"><label for="installed-app">Installed Mac app</label><select id="installed-app"></select><button id="add-app-shortcut" type="submit">Add to launcher</button></form>
+          <p id="app-message" role="status" aria-live="polite"></p>
+          <div id="app-shortcuts"></div>
+          <div class="editor-actions"><button id="reload-apps" type="button" class="quiet">Reload app list</button><button id="close-app-editor" type="button" class="quiet">Close</button></div>
+          <small>Removing a shortcut leaves the Mac app installed.</small>
+        </div>
+      </section>
       <section><h2>Media controls · Apple Music</h2><div class="buttons" id="media"></div></section>
       <p id="status" role="status">Connecting…</p>
       <button id="forget-device" class="quiet" type="button" hidden>Forget this Mac on this device</button>

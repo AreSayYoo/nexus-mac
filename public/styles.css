@@ -35,3 +35,7 @@ select:focus-visible{outline:2px solid #78d9ed;outline-offset:3px}
 
 .site-intro{font-size:13px;margin-top:-4px}.site-toolbar{display:flex;gap:8px;flex-wrap:wrap;margin-top:12px}#sites button{text-align:left}#sites button span,#sites button small{display:block}#sites button small{font-size:11px;margin-top:3px;overflow-wrap:anywhere}
 #site-editor{border-top:1px solid #34465c;margin-top:16px;padding-top:20px}.pin-picker{margin:12px 0;border:1px solid #34465c;border-radius:10px;padding:12px}.pin-picker label{display:block;margin-top:12px}.pin-picker small{display:block}#site-message{min-height:24px;color:#78d9ed}#delete-site{color:#f2abab}
+
+#server-mode{display:block;font-size:12px;margin-top:6px}
+
+#manage-apps{margin-top:12px}#app-editor{border-top:1px solid #34465c;margin-top:16px;padding-top:20px}#app-message{min-height:24px;color:#78d9ed}#app-shortcuts article{display:flex;align-items:center;gap:8px;padding:8px 0;border-bottom:1px solid #26364a}#app-shortcuts article span{flex:1}#app-shortcuts{margin-bottom:12px}

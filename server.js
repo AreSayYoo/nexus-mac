@@ -5,11 +5,10 @@ const path = require('node:path');
 const crypto = require('node:crypto');
 const { execFile } = require('node:child_process');
 const { createSiteStore, createDiaController } = require('./sites');
+const { resolveDataDirectory } = require('./scripts/background');
+const version = require('./package.json').version;
 
-const apps = {
-  'Jump Desktop': 'Jump Desktop', Dia: 'Dia', Terminal: 'Terminal', Finder: 'Finder',
-  'VS Code': 'Visual Studio Code', GitKraken: 'GitKraken', Music: 'Music',
-};
+const { DEFAULT_APPS: apps, createAppStore, discoverApplications } = require('./apps');
 const defaultWorkspaces = {
   'Work workspace': ['Jump Desktop', 'Dia'],
   'Developer workspace': ['Terminal', 'VS Code', 'GitKraken', 'Dia'],
@@ -68,13 +67,13 @@ function pairingStore(directory) {
   };
 }
 
-function validateWorkspaceApps(appNames) {
-  if (!Array.isArray(appNames) || appNames.length === 0 || appNames.length > Object.keys(apps).length) {
+function validateWorkspaceApps(appNames, registry = apps) {
+  if (!Array.isArray(appNames) || appNames.length === 0 || appNames.length > Object.keys(registry).length) {
     return false;
   }
 
   const allAppsExist = Array.from(appNames).every(name =>
-    typeof name === 'string' && Object.hasOwn(apps, name)
+    typeof name === 'string' && Object.hasOwn(registry, name)
   );
 
   const noDuplicates =
@@ -83,7 +82,7 @@ function validateWorkspaceApps(appNames) {
   return allAppsExist && noDuplicates;
 }
 
-function workspaceStore(directory) {
+function workspaceStore(directory, getRegistry = () => apps) {
   const filename = path.join(directory, 'workspaces.json');
   let workspaces = Object.fromEntries(Object.entries(defaultWorkspaces).map(([name, selected]) => [name, [...selected]]));
   let revision = 0;
@@ -97,7 +96,7 @@ function workspaceStore(directory) {
       if (saved.schemaVersion !== 1 || !Number.isSafeInteger(saved.revision) || saved.revision < 0 ||
           !saved.workspaces || typeof saved.workspaces !== 'object' || Array.isArray(saved.workspaces) ||
           Object.keys(saved.workspaces).length !== names.length ||
-          !names.every(name => Object.hasOwn(saved.workspaces, name) && validateWorkspaceApps(saved.workspaces[name]))) throw Error();
+          !names.every(name => Object.hasOwn(saved.workspaces, name) && validateWorkspaceApps(saved.workspaces[name], getRegistry()))) throw Error();
       workspaces = saved.workspaces;
       revision = saved.revision;
     } catch {
@@ -136,18 +135,24 @@ function createNexus(options = {}) {
   const port = options.port ?? 3000;
   const system = options.system || os;
   const run = options.run || runCommand;
-  const addresses = networkAddresses(system.networkInterfaces());
   const hostname = system.hostname().toLowerCase();
   const localName = /^[a-z0-9][a-z0-9.-]*$/.test(hostname) ? (hostname.endsWith('.local') ? hostname : `${hostname}.local`) : null;
   const localHosts = new Set([`localhost:${port}`, `127.0.0.1:${port}`]);
   const allowedHosts = new Set(localHosts);
-  if (lan) {
+  const urls = [];
+  function refreshNetwork() {
+    if (!lan) return;
+    const addresses = networkAddresses(system.networkInterfaces());
+    allowedHosts.clear();
+    for (const host of localHosts) allowedHosts.add(host);
     for (const address of addresses) allowedHosts.add(`${address}:${port}`);
     if (localName) allowedHosts.add(`${localName}:${port}`);
+    urls.splice(0, urls.length, ...[...addresses, ...(localName ? [localName] : [])].map(host => `http://${host}:${port}`));
   }
-  const urls = lan ? [...addresses, ...(localName ? [localName] : [])].map(host => `http://${host}:${port}`) : [];
+  refreshNetwork();
   const dataDirectory = options.dataDirectory || path.join(__dirname, '.nexus');
-  const workspaceSettings = workspaceStore(dataDirectory);
+  const appSettings = createAppStore(dataDirectory, { inventory: options.appInventory || discoverApplications });
+  const workspaceSettings = workspaceStore(dataDirectory, () => appSettings.registry());
   const siteSettings = createSiteStore(dataDirectory);
   const dia = options.dia || createDiaController(run);
   const store = lan ? pairingStore(dataDirectory) : null;
@@ -207,6 +212,7 @@ function createNexus(options = {}) {
     res.setHeader('Referrer-Policy', 'no-referrer');
     res.setHeader('Content-Security-Policy', "default-src 'self'; script-src 'self'; style-src 'self'; connect-src 'self'; img-src 'self'; frame-ancestors 'none'; base-uri 'none'; form-action 'self'");
     try {
+      refreshNetwork();
       const address = req.socket.remoteAddress;
       const host = (req.headers.host || '').toLowerCase();
       const local = isLoopback(address) && localHosts.has(host);
@@ -227,7 +233,7 @@ function createNexus(options = {}) {
         return res.end(fs.readFileSync(path.join(__dirname, 'public', filename)));
       }
       if (req.method === 'GET' && req.url === '/api/session') {
-        return send(200, { authenticated, local, lan });
+        return send(200, { authenticated, local, lan, background: options.background === true });
       }
       if (req.method === 'GET' && req.url === '/api/pairing') {
         if (!local || !lan) return send(403, { error: 'Open NEXUS at localhost on your Mac to see pairing details' });
@@ -254,6 +260,10 @@ function createNexus(options = {}) {
         return send(200, { ok: true });
       }
       if (!authenticated) return send(401, { error: 'Pair this device with your Mac first' });
+      if (req.method === 'GET' && req.url === '/api/health') {
+        if (!local) return send(403, { error: 'Service status is available on this Mac only' });
+        return send(200, { name: 'nexus-mac', version, pid: process.pid, background: options.background === true, mode: lan ? 'lan' : 'local' });
+      }
       if (req.method === 'POST' && req.url === '/api/reset-pairing') {
         if (!local || !lan) return send(403, { error: 'Pairing can only be reset on your Mac at localhost' });
         await readBody(req);
@@ -263,7 +273,17 @@ function createNexus(options = {}) {
         return send(200, { ok: true });
       }
       if (req.method === 'GET' && req.url === '/api/catalog') {
-        return send(200, { apps: Object.keys(apps), profiles: Object.keys(defaultWorkspaces), media });
+        return send(200, { apps: Object.keys(appSettings.registry()), launcherApps: appSettings.visibleNames(), profiles: Object.keys(defaultWorkspaces), media });
+      }
+      if (req.method === 'GET' && req.url === '/api/apps') return send(200, appSettings.snapshot());
+      if (req.method === 'GET' && req.url === '/api/apps/available') return send(200, { applications: appSettings.available() });
+      if (req.method === 'POST' && req.url === '/api/apps') {
+        const { path: selectedPath, revision } = await readBody(req, 8192);
+        return send(200, appSettings.add(selectedPath, revision));
+      }
+      if (req.method === 'POST' && req.url === '/api/apps/remove') {
+        const { name, revision } = await readBody(req);
+        return send(200, appSettings.remove(name, revision));
       }
       if (req.method === 'GET' && req.url === '/api/sites') return send(200, siteSettings.snapshot());
       if (req.method === 'POST' && req.url === '/api/sites') {
@@ -287,7 +307,7 @@ function createNexus(options = {}) {
         if (typeof name !== 'string' || !Object.hasOwn(defaultWorkspaces, name)) {
           return send(400, { error: 'Choose an existing workspace' });
         }
-        if (!validateWorkspaceApps(appNames)) {
+        if (!validateWorkspaceApps(appNames, appSettings.registry())) {
           return send(400, { error: 'Choose at least one known app, with no duplicates' });
         }
         if (!Number.isSafeInteger(revision) || revision < 0) {
@@ -305,10 +325,11 @@ function createNexus(options = {}) {
       if (req.method === 'POST' && req.url === '/api/action') {
         const { action } = await readBody(req);
         if (typeof action !== 'string') return send(400, { error: 'Choose an action' });
-        if (Object.hasOwn(apps, action)) await run('open', ['-a', apps[action]]);
+        const registry = appSettings.registry();
+        if (Object.hasOwn(registry, action)) await run('open', ['-a', registry[action]]);
         else if (Object.hasOwn(defaultWorkspaces, action)) {
           const selectedApps = workspaceSettings.snapshot().workspaces[action];
-          for (const app of selectedApps) await run('open', ['-a', apps[app]]);
+          for (const app of selectedApps) await run('open', ['-a', registry[app]]);
         } else if (action === 'Play / Pause') await run('osascript', ['-e', 'tell application "Music" to playpause']);
         else if (action === 'Volume up' || action === 'Volume down') {
           await run('osascript', ['-e', `set volume output volume (output volume of (get volume settings) ${action === 'Volume up' ? '+' : '-'} 10)`]);
@@ -330,7 +351,14 @@ function createNexus(options = {}) {
 if (require.main === module) {
   const lan = process.argv.includes('--lan');
   try {
-    const { server, urls } = createNexus({ lan });
+    const { server, urls } = createNexus({ lan, dataDirectory: resolveDataDirectory(__dirname), background: process.env.NEXUS_BACKGROUND === '1' });
+    const stop = () => {
+      server.close(() => process.exit(0));
+      server.closeIdleConnections?.();
+      setTimeout(() => process.exit(0), 4000).unref();
+    };
+    process.once('SIGTERM', stop);
+    process.once('SIGINT', stop);
     server.on('error', error => {
       console.error(error.code === 'EADDRINUSE' ? 'NEXUS is already using port 3000. Stop the other copy first (Ctrl+C).' : error.message);
       process.exitCode = 1;
