@@ -4,6 +4,7 @@ const fs=require('node:fs');
 const path=require('node:path');
 const os=require('node:os');
 const {execFileSync}=require('node:child_process');
+const {version}=require('../package.json');
 const {RUNTIME_FILES,pathsFor,resolveDataDirectory,migrateData,copyRuntime,buildPlist,createManager}=require('../scripts/background');
 function temporary(t) {
   const root=fs.mkdtempSync(path.join(os.tmpdir(),'nexus-background-'));
@@ -38,7 +39,7 @@ function managedFixture(t,{manual=false,foreign=false,registrationFails=false,de
     }
     return {code:0,stdout:'',stderr:''};
   };
-  const health=async()=>loaded&&!manualRunning?{name:'nexus-mac',version:'1.4.0',background:true,pid:777}:null;
+  const health=async()=>loaded&&!manualRunning?{name:'nexus-mac',version,background:true,pid:777}:null;
   const manager=createManager({home,source,nodePath:process.execPath,uid:501,run:execute,health,deferManualStop,terminate:pid=>{
     signals.push(pid);manualRunning=false;
     fs.writeFileSync(path.join(source,'.nexus','sites.json'),'latest-settings-before-handover');
@@ -95,7 +96,7 @@ test('install, stop, start and disable manage one login service without removing
   const {manager,paths,calls,signals}=managedFixture(t);
   assert.equal((await manager.install()).running,true);
   assert(fs.existsSync(paths.plist));assert.equal(fs.statSync(paths.plist).mode&0o777,0o600);
-  assert.equal(JSON.parse(fs.readFileSync(paths.manifest,'utf8')).version,'1.4.0');
+  assert.equal(JSON.parse(fs.readFileSync(paths.manifest,'utf8')).version,version);
   assert.equal((await manager.stop()).running,false);assert(fs.existsSync(paths.plist));
   assert.equal((await manager.start()).running,true);
   assert.equal((await manager.restart()).running,true);

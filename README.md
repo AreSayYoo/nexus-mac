@@ -6,6 +6,14 @@ A Mac Mini companion panel you can use directly from an iPad over your home Wi-F
 
 Requires macOS and Node.js 18 or newer. Use a currently supported Node.js LTS release.
 
+## Connection status
+
+The header checks your Mac every three seconds while NEXUS is visible. **Mac connected** means the server responded and this browser is paired. If a check fails or takes longer than four seconds, it shows **Reconnecting…**; after three failed checks it shows **Mac unavailable**. The last-response time stays visible during an outage. NEXUS cannot distinguish a sleeping Mac from a stopped server or a Wi-Fi problem.
+
+Mac launchers and settings controls are disabled while disconnected, and stale system statistics are cleared. Your scratchpad and snippets remain available. Checks continue automatically; **Retry now** starts the next check immediately. A recovered connection restores the controls without reloading, preserving any open editor and unsaved changes. Commands are never queued or replayed after reconnection. If a command lost its response, check the Mac before tapping it again.
+
+Checks pause while the page is in the background and resume immediately when you return to it. An offline browser gets a Wi-Fi reminder. If the server no longer recognizes the saved pairing key, NEXUS asks you to pair again. After installing this update with `npm run background:install`, reload the page on your iPad once to load the new indicator.
+
 ## Start automatically at Mac login
 
 From the Desktop project folder, run this once:

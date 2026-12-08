@@ -10,6 +10,17 @@ const system = {
   hostname: () => 'nexus-mac', cpus: () => [{ times: { idle: 50, user: 20, sys: 30 } }],
   freemem: () => 25, totalmem: () => 100, uptime: () => 123,
 };
+
+test('connection checks and their browser script are available before pairing without running Mac commands', async t => {
+  const app = fixture(t);
+  const script = await app.request('/connection.js');
+  assert.equal(script.status, 200);
+  const session = await app.request('/api/session');
+  assert.equal(session.status, 200);
+  assert.equal(session.json().authenticated, false);
+  assert.equal((await app.request('/api/session', { token: app.key() })).json().authenticated, true);
+  assert.equal(app.calls.length, 0);
+});
 function fixture(t, lan = true, extra = {}) {
   const directory = fs.mkdtempSync(path.join(os.tmpdir(), 'nexus-test-'));
   const calls = [];

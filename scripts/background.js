@@ -7,7 +7,7 @@ const { execFile } = require('node:child_process');
 const LABEL = 'com.nexus.mac';
 const RUNTIME_FILES = [
   'server.js', 'sites.js', 'apps.js', 'package.json', 'scripts/background.js', 'scripts/dia.js', 'scripts/focus.applescript',
-  'public/index.html', 'public/app.js', 'public/styles.css', 'public/icon.svg', 'public/manifest.webmanifest',
+  'public/index.html', 'public/app.js', 'public/connection.js', 'public/styles.css', 'public/icon.svg', 'public/manifest.webmanifest',
 ];
 const PRIVATE_FILES = ['pairing-key', 'workspaces.json', 'sites.json', 'apps.json'];
 function pathsFor(home = os.homedir()) {
@@ -160,7 +160,7 @@ function createManager(options = {}) {
     const previous=path.join(paths.support,'app-previous');
     try {
       copyRuntime(source,candidate);
-      for(const relative of ['server.js','sites.js','apps.js','scripts/background.js','scripts/dia.js','public/app.js']) {
+      for(const relative of ['server.js','sites.js','apps.js','scripts/background.js','scripts/dia.js','public/app.js','public/connection.js']) {
         const check=await run(nodePath,['--check',path.join(candidate,relative)]);
         if(check.code)throw Error(`Cannot install: ${relative} has a JavaScript syntax error. The current server was left running.`);
       }

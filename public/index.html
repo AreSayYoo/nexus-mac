@@ -10,12 +10,16 @@
   <link rel="icon" href="/icon.svg" type="image/svg+xml">
   <link rel="manifest" href="/manifest.webmanifest">
   <link rel="stylesheet" href="/styles.css">
+  <script src="/connection.js" defer></script>
   <script src="/app.js" defer></script>
 </head>
 <body>
 <main>
   <header>
-    <div><h1>NEXUS</h1><small>YOUR MAC. WITHIN REACH.</small><p class="connection" id="connection" role="status">Connecting to your Mac…</p><small id="server-mode" hidden></small></div>
+    <div><h1>NEXUS</h1><small>YOUR MAC. WITHIN REACH.</small>
+      <div class="connection-row"><p class="connection" id="connection" role="status" aria-live="polite" data-state="connecting">Connecting to your Mac…</p><button id="retry-connection" type="button" class="quiet" hidden>Retry now</button></div>
+      <small id="connection-detail">Checking your Mac’s connection.</small><small id="last-seen" hidden></small><small id="server-mode" hidden></small>
+    </div>
     <div><div id="clock"></div><small id="date"></small></div>
   </header>
   <section id="pair-panel" hidden>

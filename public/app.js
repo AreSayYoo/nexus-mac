@@ -7,6 +7,8 @@ const storage = {
 };
 let token = storage.get('nexus-pairing-key');
 let authenticated = false, local = false, busy = false;
+let macConnected = false, sessionReady = false, statsLoading = false;
+let connectionState = { status: 'connecting', lastSeen: null };
 let pairingKey = '';
 let requestNumber = 0;
 let workspaceSettings = null, availableApps = [], draftApps = [];
@@ -14,18 +16,44 @@ let activeWorkspace = '', workspaceDirty = false, editorBusy = false;
 let siteSettings = null, activeSite = '', siteTabId = '', siteDirty = false, siteLoading = false;
 let diaPins = [];
 let appConfiguration = null, appLoading = false;
-function connection(text, online = false) {
-  $('connection').textContent = text;
-  $('connection').classList.toggle('online', online);
+function renderConnection() {
+  const { status, lastSeen } = connectionState;
+  const labels = { connecting: 'Connecting to your Mac…', connected: 'Mac connected',
+    reconnecting: 'Reconnecting…', unavailable: 'Mac unavailable', pairing: 'Pair this device to connect' };
+  const details = {
+    connecting: 'Checking your Mac’s connection.',
+    connected: 'Ready. Your Mac is responding over this connection.',
+    reconnecting: 'Trying again automatically. Mac controls will return when it responds.',
+    unavailable: 'Wake your Mac and check that both devices are on the same home Wi-Fi. Retrying automatically.',
+    pairing: 'Enter your Mac’s pairing key to enable controls.',
+  };
+  const label = navigator.onLine === false ? 'This device is offline' : labels[status];
+  if ($('connection').textContent !== label) $('connection').textContent = label;
+  $('connection').dataset.state = navigator.onLine === false ? 'unavailable' : status;
+  $('connection').classList.toggle('online', macConnected);
+  const detail = navigator.onLine === false ? 'Reconnect this device to your home Wi-Fi. NEXUS will try again automatically.' : details[status];
+  if ($('connection-detail').textContent !== detail) $('connection-detail').textContent = detail;
+  $('retry-connection').hidden = !['reconnecting', 'unavailable'].includes(status) && navigator.onLine !== false;
+  $('last-seen').hidden = lastSeen === null || status === 'connected' || status === 'pairing';
+  if (lastSeen !== null) {
+    const seconds = Math.max(0, Math.floor((Date.now() - lastSeen) / 1000));
+    const minutes = Math.floor(seconds / 60);
+    $('last-seen').textContent = seconds < 5 ? 'Last response: just now' : seconds < 60 ? `Last response: ${seconds} seconds ago` : `Last response: ${minutes} minute${minutes === 1 ? '' : 's'} ago`;
+  }
 }
 function setControls() {
-  for (const button of document.querySelectorAll('[data-action]')) button.disabled = !authenticated || busy;
+  for (const button of document.querySelectorAll('[data-action]')) button.disabled = !authenticated || !macConnected || busy;
+  $('reset-pairing').disabled = !macConnected;
   setEditorControls();
   setSiteControls();
   setAppControls();
 }
 function needPairing() {
   authenticated = false;
+  sessionReady = false;
+  macConnected = false;
+  connectionState = { ...connectionState, status: 'pairing' };
+  renderConnection();
   $('pair-panel').hidden = false;
   $('setup-panel').hidden = true;
   $('forget-device').hidden = true;
@@ -39,16 +67,17 @@ function needPairing() {
   $('sites').replaceChildren();
   $('manage-apps').hidden = true; $('app-editor').hidden = true; appConfiguration = null;
   for (const id of ['cpu', 'ram', 'disk']) $(id).textContent = '--';
-  connection('Pair this device to connect');
+  $('status').textContent = 'Enter your Mac’s pairing key to enable controls.';
   setControls();
 }
-async function api(url, body) {
+async function api(url, body, signal) {
+  const generation = requestNumber;
   const headers = token ? { Authorization: `Bearer ${token}` } : {};
   if (body !== undefined) headers['Content-Type'] = 'application/json';
-  const response = await fetch(url, { method: body === undefined ? 'GET' : 'POST', headers, body: body === undefined ? undefined : JSON.stringify(body), cache: 'no-store' });
+  const response = await fetch(url, { method: body === undefined ? 'GET' : 'POST', headers, body: body === undefined ? undefined : JSON.stringify(body), cache: 'no-store', signal });
   const data = await response.json();
   if (!response.ok) {
-    if (response.status === 401 && url !== '/api/pair') needPairing();
+    if (response.status === 401 && url !== '/api/pair' && generation === requestNumber && !signal?.aborted) needPairing();
     throw Object.assign(Error(data.error || 'Could not connect to your Mac'), { status: response.status });
   }
   return data;
@@ -57,6 +86,7 @@ function clock() {
   const date = new Date();
   $('clock').textContent = date.toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' });
   $('date').textContent = date.toLocaleDateString([], { weekday: 'long', month: 'long', day: 'numeric' });
+  renderConnection();
 }
 clock();
 setInterval(clock, 1000);
@@ -77,8 +107,9 @@ async function copyText(value) {
   try { if (!document.execCommand('copy')) throw Error('Copy unavailable. Select and copy the text manually.'); }
   finally { field.remove(); previous?.focus(); }
 }
-async function showSetup() {
-  const setup = await api('/api/pairing');
+async function showSetup(signal) {
+  const setup = await api('/api/pairing', undefined, signal);
+  if (signal?.aborted) return;
   pairingKey = setup.key;
   $('setup-key').value = pairingKey;
   const root = $('pair-links');
@@ -103,7 +134,7 @@ async function showSetup() {
   }
 }
 async function action(name) {
-  if (busy || !authenticated) return;
+  if (busy || !authenticated || !macConnected) return;
   busy = true;
   setControls();
   $('status').textContent = `Running ${name}…`;
@@ -113,20 +144,25 @@ async function action(name) {
   } catch (error) { $('status').textContent = error.message; }
   finally { busy = false; setControls(); }
 }
-async function connect() {
-  const generation = ++requestNumber;
-  const session = await api('/api/session');
-  if (generation !== requestNumber) return;
+async function connect(signal) {
+  const generation = requestNumber;
+  const session = await api('/api/session', undefined, signal);
+  if (generation !== requestNumber || signal.aborted) throw Error('Connection check cancelled');
   local = session.local;
   $('server-mode').hidden = !session.background;
   $('server-mode').textContent = session.background ? 'Starts automatically at Mac login' : '';
-  if (!session.authenticated) { needPairing(); $('status').textContent = 'Enter your Mac’s pairing key to enable controls.'; return; }
+  if (!session.authenticated) {
+    if (authenticated || $('pair-panel').hidden) needPairing();
+    return false;
+  }
+  if (sessionReady) return true;
   authenticated = true;
   $('pair-panel').hidden = true;
   $('pair-message').textContent = '';
   $('forget-device').hidden = local;
   $('setup-panel').hidden = !local || !session.lan;
-  const catalog = await api('/api/catalog');
+  const catalog = await api('/api/catalog', undefined, signal);
+  if (generation !== requestNumber || signal.aborted) throw Error('Connection check cancelled');
   availableApps = catalog.apps;
   $('edit-workspaces').hidden = false;
   for (const id of ['profiles', 'apps', 'media']) {
@@ -140,16 +176,18 @@ async function connect() {
       $(id).append(button);
     }
   }
-  await refreshSites();
+  await refreshSites(signal);
+  if (generation !== requestNumber || signal.aborted) throw Error('Connection check cancelled');
   $('edit-sites').hidden = false; $('add-site').hidden = false; $('manage-apps').hidden = false;
   setControls();
-  connection(local ? (session.lan ? 'Home Wi-Fi mode · Mac connected' : 'This Mac only · connected') : 'Connected to your Mac', true);
   $('status').textContent = 'Ready';
-  if (local && session.lan) await showSetup();
-  await stats();
+  if (local && session.lan) await showSetup(signal);
+  if (generation !== requestNumber || signal.aborted) throw Error('Connection check cancelled');
+  sessionReady = true;
+  return true;
 }
 function setEditorControls() {
-  const disabled = !authenticated || busy || editorBusy;
+  const disabled = !authenticated || !macConnected || busy || editorBusy;
   $('edit-workspaces').disabled = disabled;
   for (const control of $('workspace-form').querySelectorAll('input, select, button')) control.disabled = disabled;
   $('save-workspace').disabled = disabled || !workspaceSettings || !workspaceDirty || draftApps.length === 0;
@@ -217,7 +255,7 @@ function selectWorkspace(name) {
   updateWorkspaceDirty();
 }
 async function loadWorkspaceEditor() {
-  if (!authenticated || editorBusy) return;
+  if (!authenticated || !macConnected || editorBusy) return;
   editorBusy = true;
   $('workspace-editor').hidden = false;
   $('workspace-message').textContent = 'Loading saved workspaces…';
@@ -260,7 +298,7 @@ $('close-workspace-editor').onclick = () => {
 };
 $('workspace-form').onsubmit = async event => {
   event.preventDefault();
-  if (!authenticated || busy || editorBusy || !workspaceSettings || !workspaceDirty || draftApps.length === 0) return;
+  if (!authenticated || !macConnected || busy || editorBusy || !workspaceSettings || !workspaceDirty || draftApps.length === 0) return;
   editorBusy = true;
   setEditorControls();
   $('workspace-message').textContent = 'Saving to your Mac…';
@@ -280,7 +318,7 @@ window.addEventListener('beforeunload', event => {
 });
 
 function setSiteControls() {
-  const disabled = !authenticated || busy || siteLoading;
+  const disabled = !authenticated || !macConnected || busy || siteLoading;
   for (const button of document.querySelectorAll('[data-site-id]')) button.disabled = disabled;
   $('edit-sites').disabled = disabled;
   $('add-site').disabled = disabled;
@@ -306,9 +344,9 @@ function renderSiteButtons() {
   if (!siteSettings.sites.length) $('sites').textContent = 'Add your first website to get started.';
   setSiteControls();
 }
-async function refreshSites() {
-  const settings = await api('/api/sites');
-  if (!authenticated) return;
+async function refreshSites(signal) {
+  const settings = await api('/api/sites', undefined, signal);
+  if (!authenticated || signal?.aborted) return;
   siteSettings = settings;
   renderSiteButtons();
 }
@@ -345,7 +383,7 @@ function populateSiteChoices(preferred) {
   selectSite(preferred && siteSettings.sites.some(site => site.id === preferred) ? preferred : '');
 }
 async function showSiteEditor(preferred) {
-  if (!authenticated || siteLoading) return;
+  if (!authenticated || !macConnected || siteLoading) return;
   if (siteDirty && !confirm('Discard your unsaved website changes?')) return;
   siteLoading = true;
   $('site-editor').hidden = false;
@@ -359,7 +397,7 @@ async function showSiteEditor(preferred) {
   finally { siteLoading = false; setSiteControls(); }
 }
 async function openSite(id) {
-  if (!authenticated || busy || siteLoading) return;
+  if (!authenticated || !macConnected || busy || siteLoading) return;
   const site = siteSettings.sites.find(site => site.id === id);
   busy = true; setControls();
   $('status').textContent = `Opening ${site.name} in Dia…`;
@@ -386,7 +424,7 @@ $('close-site-editor').onclick = () => {
   siteDirty = false; $('site-editor').hidden = true; $('edit-sites').focus();
 };
 $('load-dia-pins').onclick = async () => {
-  if (!authenticated || busy || siteLoading) return;
+  if (!authenticated || !macConnected || busy || siteLoading) return;
   siteLoading = true; setSiteControls();
   $('pin-help').textContent = 'Reading pinned tabs from Dia…';
   try {
@@ -415,7 +453,7 @@ $('dia-pin').onchange = () => {
 };
 $('site-form').onsubmit = async event => {
   event.preventDefault();
-  if (!authenticated || busy || siteLoading || !siteSettings || !siteDirty) return;
+  if (!authenticated || !macConnected || busy || siteLoading || !siteSettings || !siteDirty) return;
   siteLoading = true; setSiteControls();
   $('site-message').textContent = 'Saving to your Mac…';
   try {
@@ -441,7 +479,7 @@ $('delete-site').onclick = async () => {
 };
 
 function setAppControls() {
-  const disabled = !authenticated || busy || appLoading;
+  const disabled = !authenticated || !macConnected || busy || appLoading;
   $('manage-apps').disabled = disabled;
   for (const control of $('app-editor').querySelectorAll('button, select')) control.disabled = disabled;
   $('add-app-shortcut').disabled = disabled || !$('installed-app').value;
@@ -463,7 +501,7 @@ function renderAppShortcuts() {
     const row = document.createElement('article'), label = document.createElement('span'), remove = document.createElement('button');
     label.textContent = app.name;remove.type = 'button';remove.textContent = 'Remove';remove.setAttribute('aria-label', `Remove ${app.name} shortcut`);
     remove.onclick = async () => {
-      if (!authenticated || appLoading || busy) return;
+      if (!authenticated || !macConnected || appLoading || busy) return;
       appLoading = true;setAppControls();
       try {
         const saved = await api('/api/apps/remove', { name: app.name, revision: appConfiguration.revision });
@@ -478,7 +516,7 @@ function renderAppShortcuts() {
   setAppControls();
 }
 async function loadAppEditor() {
-  if (!authenticated || appLoading || busy) return;
+  if (!authenticated || !macConnected || appLoading || busy) return;
   appLoading = true;$('app-editor').hidden = false;setAppControls();$('app-message').textContent = 'Loading installed apps from your Mac…';
   try {
     const [saved, inventory] = await Promise.all([api('/api/apps'), api('/api/apps/available')]);
@@ -498,7 +536,7 @@ $('close-app-editor').onclick = () => { $('app-editor').hidden = true;$('manage-
 $('installed-app').onchange = setAppControls;
 $('add-app-form').onsubmit = async event => {
   event.preventDefault();
-  if (!authenticated || appLoading || busy || !appConfiguration || !$('installed-app').value) return;
+  if (!authenticated || !macConnected || appLoading || busy || !appConfiguration || !$('installed-app').value) return;
   appLoading = true;setAppControls();
   try {
     const saved = await api('/api/apps', { path: $('installed-app').value, revision: appConfiguration.revision });
@@ -509,11 +547,16 @@ $('add-app-form').onsubmit = async event => {
 };
 
 async function pair(key) {
-  await api('/api/pair', { key });
-  token = key;
-  storage.set('nexus-pairing-key', key);
-  $('pair-key').value = '';
-  await connect();
+  monitor.stop();
+  requestNumber++;
+  try {
+    await api('/api/pair', { key });
+    token = key;
+    storage.set('nexus-pairing-key', key);
+    $('pair-key').value = '';
+    sessionReady = false;
+    authenticated = false;
+  } finally { await monitor.start(); }
 }
 $('pair-form').onsubmit = async event => {
   event.preventDefault();
@@ -537,25 +580,55 @@ $('reset-pairing').onclick = async () => {
   } catch (error) { $('status').textContent = error.message; }
 };
 $('forget-device').onclick = () => {
+  monitor.stop();
   token = '';
   storage.remove('nexus-pairing-key');
   requestNumber++;
   needPairing();
   $('status').textContent = 'This device has forgotten the pairing key.';
+  monitor.start();
 };
 async function stats() {
-  if (!authenticated) return;
+  if (!authenticated || !macConnected || statsLoading || document.hidden) return;
+  statsLoading = true;
+  const generation = requestNumber;
+  const controller = new AbortController();
+  const timer = setTimeout(() => controller.abort(), 10000);
   try {
-    const values = await api('/api/stats');
-    if (!authenticated) return;
+    const values = await api('/api/stats', undefined, controller.signal);
+    if (!authenticated || !macConnected || generation !== requestNumber) return;
     $('cpu').textContent = `${values.cpu}%`;
     $('ram').textContent = `${values.ram}%`;
     $('disk').textContent = values.disk || '--';
-    connection(local ? 'Mac connected' : 'Connected to your Mac', true);
-  } catch (error) {
-    if (authenticated) connection('Mac unreachable · retrying…');
-  }
+    document.querySelector('.stats').dataset.stale = 'false';
+  } catch {
+    for (const id of ['cpu', 'ram', 'disk']) $(id).textContent = '--';
+    document.querySelector('.stats').dataset.stale = 'true';
+  } finally { clearTimeout(timer); statsLoading = false; }
 }
+const monitor = createConnectionMonitor({
+  probe: connect,
+  onChange(state) {
+    const wasConnected = macConnected;
+    connectionState = state;
+    macConnected = state.status === 'connected' && navigator.onLine !== false;
+    renderConnection();
+    setControls();
+    if (!macConnected) {
+      for (const id of ['cpu', 'ram', 'disk']) $(id).textContent = '--';
+      document.querySelector('.stats').dataset.stale = 'true';
+    } else if (!wasConnected) { void stats(); }
+  },
+});
+$('retry-connection').onclick = () => monitor.check();
+document.addEventListener('visibilitychange', () => {
+  if (document.hidden) monitor.stop();
+  else monitor.start();
+});
+for (const event of ['online', 'offline']) window.addEventListener(event, () => {
+  monitor.stop();
+  if (!document.hidden) monitor.start();
+});
 setInterval(stats, 3000);
 $('notes').value = storage.get('nexus-notes');
 $('notes').oninput = () => storage.set('nexus-notes', $('notes').value);
@@ -598,11 +671,11 @@ renderSnippets();
   if (sharedKey) history.replaceState(null, '', location.pathname);
   try {
     if (sharedKey) await pair(sharedKey);
-    else await connect();
+    else if (!document.hidden) await monitor.start();
   } catch (error) {
-    connection('Could not connect to your Mac');
     $('pair-message').textContent = error.message;
     $('status').textContent = error.message;
     $('pair-panel').hidden = false;
+    if (!document.hidden) monitor.start();
   }
 })();

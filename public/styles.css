@@ -18,6 +18,12 @@ textarea,input{width:100%;margin:6px 0 8px;min-width:0}textarea{resize:vertical;
 .inline{display:flex;align-items:center;gap:10px}.inline input{flex:1}.inline button{flex-shrink:0}
 .pair-link{border-top:1px solid #26364a;padding:12px 0;display:flex;align-items:center;justify-content:space-between;gap:12px}.pair-link code{overflow-wrap:anywhere;color:#e4edf8}
 .connection{display:inline-block;margin:10px 0 0;font-size:13px;padding:4px 10px;border:1px solid #34465c;border-radius:30px;color:#a9bfd7}.connection.online{color:#90e3be;border-color:#326650}
+.connection-row{display:flex;align-items:center;flex-wrap:wrap;gap:8px;margin-top:10px}.connection-row .connection{margin:0}
+.connection::before{content:'';display:inline-block;width:7px;height:7px;margin-right:7px;border-radius:50%;background:currentColor}
+.connection[data-state="reconnecting"],.connection[data-state="connecting"]{color:#f2cf8b;border-color:#75603d}
+.connection[data-state="unavailable"]{color:#f2abab;border-color:#754848}
+#connection-detail,#last-seen{display:block;font-size:12px;margin-top:6px;max-width:440px}#retry-connection{min-height:44px;padding:8px 12px}
+.stats[data-stale="true"] .metric{color:#91a4bc}
 .eyebrow{font-size:12px;color:#78d9ed;letter-spacing:.15em;margin-top:0}.quiet{background:transparent;color:#a9bfd7;font-size:14px}footer{font-size:12px;margin-top:24px}
 .sr-only{position:absolute;width:1px;height:1px;padding:0;margin:-1px;overflow:hidden;clip:rect(0,0,0,0);white-space:nowrap;border:0}
 @media(max-width:750px){.layout{grid-template-columns:1fr}main{padding:16px}.buttons{grid-template-columns:repeat(2,1fr)}.pair-link{align-items:flex-start;flex-direction:column}header small{font-size:11px}#clock{font-size:24px}}
